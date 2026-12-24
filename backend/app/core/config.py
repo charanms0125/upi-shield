@@ -76,6 +76,27 @@ class Settings(BaseSettings):
     RISK_LOW_MAX: float = 29.0
     RISK_SUSPICIOUS_MAX: float = 69.0
 
+    @field_validator("ACCESS_TOKEN_EXPIRE_MINUTES", mode="before")
+    @classmethod
+    def parse_access_token_minutes(cls, value):
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return 60 * 24
+        return value
+
+    @field_validator("RESET_TOKEN_EXPIRE_MINUTES", mode="before")
+    @classmethod
+    def parse_reset_token_minutes(cls, value):
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return 30
+        return value
+
+    @field_validator("MAX_UPLOAD_BYTES", mode="before")
+    @classmethod
+    def parse_max_upload_bytes(cls, value):
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return 5 * 1024 * 1024
+        return value
+
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def parse_cors_origins(cls, value):
