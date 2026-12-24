@@ -45,8 +45,11 @@ export const DashboardPage: React.FC = () => {
         dashboardApi.getSummary(),
         dashboardApi.getAlerts(),
       ]);
+      if (!dash || typeof dash !== 'object' || !('protected_transactions' in dash)) {
+        throw new Error('Unexpected response format from dashboard API.');
+      }
       setData(dash);
-      setAlerts(alertRows);
+      setAlerts(Array.isArray(alertRows) ? alertRows : []);
     } catch (err) {
       setError(getApiErrorMessage(err));
     } finally {

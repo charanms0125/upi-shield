@@ -41,13 +41,37 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+api.interceptors.response.use(
+  (response) => {
+    const contentType = String(response.headers?.['content-type'] || '').toLowerCase();
+    const isBlob = response.config?.responseType === 'blob';
+    const looksLikeHtml =
+      contentType.includes('text/html') ||
+      (typeof response.data === 'string' && /^\s*<!doctype html/i.test(response.data));
+
+    if (!isBlob && looksLikeHtml) {
+      const err: any = new Error(
+        'Backend API is not connected on this deployment (received HTML instead of JSON from /api). Deploy the FastAPI backend and set VITE_API_URL on Vercel.'
+      );
+      err.isApiMisconfigured = true;
+      return Promise.reject(err);
+    }
+    return response;
+  },
+  (error) => Promise.reject(error)
+);
+
 /** Extract a safe, human-readable error message from Axios/FastAPI errors. */
 export function getApiErrorMessage(err: any, fallback = 'Request failed. Please check that the backend server is running.'): string {
   if (!err) return fallback;
+  if (err?.isApiMisconfigured && typeof err?.message === 'string') return err.message;
   const detail = err?.response?.data?.detail;
   if (typeof detail === 'string' && detail.trim()) return detail;
   if (Array.isArray(detail) && detail.length > 0) {
     return detail.map((d: any) => d?.msg || String(d)).join(' ');
+  }
+  if (err?.response?.status === 404 && String(err?.config?.url || '').startsWith('/')) {
+    return 'Backend API endpoint returned 404. Confirm your FastAPI backend is deployed and VITE_API_URL points to it.';
   }
   if (err?.code === 'ECONNABORTED') return 'Request timed out. The server took too long to respond.';
   if (err?.message === 'Network Error') return 'Unable to reach the backend API. Confirm the server is running and VITE_API_URL is configured.';

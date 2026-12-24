@@ -4,6 +4,7 @@ import { AuthProvider } from './context/AuthContext';
 import { DemoProvider } from './context/DemoContext';
 import { ToastProvider } from './context/ToastContext';
 import { AppShell } from './components/AppShell';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { AdminRoute, ProtectedRoute } from './components/RouteGuards';
 
 // Code-split routes to optimize bundle size on Vercel
@@ -38,7 +39,8 @@ const PageLoader = () => (
 
 export const App: React.FC = () => {
   return (
-    <BrowserRouter>
+    <ErrorBoundary>
+      <BrowserRouter>
       <ToastProvider>
         <AuthProvider>
           <DemoProvider>
@@ -102,6 +104,7 @@ export const App: React.FC = () => {
         </AuthProvider>
       </ToastProvider>
     </BrowserRouter>
+    </ErrorBoundary>
   );
 };
 
