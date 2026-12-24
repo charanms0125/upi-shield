@@ -58,7 +58,15 @@ api.interceptors.response.use(
     }
     return response;
   },
-  (error) => Promise.reject(error)
+  (error) => {
+    const status = error?.response?.status;
+    const reqUrl = String(error?.config?.url || '');
+    const isAuthAttempt = reqUrl.includes('/auth/login') || reqUrl.includes('/auth/register') || reqUrl.includes('/auth/change-password');
+    if (status === 401 && !isAuthAttempt && localStorage.getItem('upishield_token')) {
+      window.dispatchEvent(new CustomEvent('upishield:unauthorized'));
+    }
+    return Promise.reject(error);
+  }
 );
 
 /** Extract a safe, human-readable error message from Axios/FastAPI errors. */

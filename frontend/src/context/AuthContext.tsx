@@ -48,6 +48,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    const handleUnauthorized = () => clearLocalSession();
+    window.addEventListener('upishield:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('upishield:unauthorized', handleUnauthorized);
+  }, []);
+
   const setSession = (newToken: string, newUser: User) => {
     setToken(newToken);
     setUser(newUser);
