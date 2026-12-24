@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     EXPOSE_DEV_RESET_TOKEN: bool = os.getenv("EXPOSE_DEV_RESET_TOKEN", "true").lower() in ("true", "1", "yes")
     RATE_LIMIT_ENABLED: bool = os.getenv("RATE_LIMIT_ENABLED", "true").lower() in ("true", "1", "yes")
 
+    # Deployment detection
+    IS_VERCEL: bool = os.getenv("VERCEL", "").lower() in ("1", "true", "yes")
+
     # Database (SQLite local default, PostgreSQL production supported)
     DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite:///./upi_shield.db")
 
@@ -103,8 +106,51 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         return self.APP_ENV == "production"
 
+    @property
+    def is_vercel(self) -> bool:
+        return self.IS_VERCEL
+
+    def apply_runtime_defaults(self) -> None:
+        """Apply safe runtime adjustments for managed Postgres and serverless (Vercel) environments."""
+        db_url = (self.DATABASE_URL or "").strip()
+        # Normalize legacy postgres:// scheme for SQLAlchemy 2.x
+        if db_url.startswith("postgres://"):
+            db_url = "postgresql://" + db_url[len("postgres://"):]
+            object.__setattr__(self, "DATABASE_URL", db_url)
+
+        if self.IS_VERCEL:
+            # Serverless bundle filesystem is read-only outside /tmp.
+            if not db_url or db_url.startswith("sqlite:///./") or db_url == "sqlite:///upi_shield.db":
+                object.__setattr__(self, "DATABASE_URL", "sqlite:////tmp/upi_shield.db")
+                print(
+                    "[UPI SHIELD] Vercel serverless detected with relative/empty SQLite DATABASE_URL — "
+                    "using ephemeral /tmp/upi_shield.db. Configure a managed PostgreSQL DATABASE_URL for persistent data."
+                )
+
+            if "UPLOAD_DIR" not in os.environ:
+                object.__setattr__(self, "UPLOAD_DIR", "/tmp/uploads")
+
+            # Keep uploads safely below Vercel Functions' 4.5 MB request payload ceiling.
+            if self.MAX_UPLOAD_BYTES > 4 * 1024 * 1024:
+                object.__setattr__(self, "MAX_UPLOAD_BYTES", 4 * 1024 * 1024)
+
+            # Vercel serves deployments over HTTPS by default.
+            if "COOKIE_SECURE" not in os.environ:
+                object.__setattr__(self, "COOKIE_SECURE", True)
+
+            # Allow same-deployment Vercel preview/production origins without wildcard "*".
+            extra_origins = []
+            for env_key in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+                host = os.getenv(env_key, "").strip().removeprefix("https://").removeprefix("http://").rstrip("/")
+                if host:
+                    extra_origins.append(f"https://{host}")
+            if extra_origins:
+                merged = list(dict.fromkeys([*self.CORS_ORIGINS, *extra_origins]))
+                object.__setattr__(self, "CORS_ORIGINS", merged)
+
 
 settings = Settings()
+settings.apply_runtime_defaults()
 settings.resolve_secret_key()
 if settings.is_production:
     settings.EXPOSE_DEV_RESET_TOKEN = False

@@ -20,7 +20,10 @@ class MongoDBManager:
             return False
 
         try:
-            print(f"[MongoDB] Connecting to {settings.MONGODB_URL} (Database: {settings.MONGODB_DB_NAME})...")
+            print(
+                f"[MongoDB] Connecting to {mask_connection_url(settings.MONGODB_URL)} "
+                f"(Database: {settings.MONGODB_DB_NAME})..."
+            )
             self.client = MongoClient(
                 settings.MONGODB_URL,
                 serverSelectionTimeoutMS=3000,

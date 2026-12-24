@@ -30,7 +30,6 @@ from sklearn.pipeline import FeatureUnion, Pipeline
 from app.ml.synthetic_data import generate_synthetic_messages, generate_synthetic_transactions
 
 ARTIFACTS_DIR = os.path.join(os.path.dirname(__file__), "artifacts")
-os.makedirs(ARTIFACTS_DIR, exist_ok=True)
 
 MODEL_VERSION_NLP = "nlp-v2.0"
 MODEL_VERSION_ANOMALY = "iso-v2.0"
@@ -114,6 +113,7 @@ def train_message_classifier(seed: int = 42):
         "high_70_100_scam_rate": round(float(np.mean(y_test.values[scores_pct >= 70])) if np.any(scores_pct >= 70) else 0.0, 4),
     }
 
+    os.makedirs(ARTIFACTS_DIR, exist_ok=True)
     joblib.dump(vectorizer, os.path.join(ARTIFACTS_DIR, "tfidf_vectorizer.joblib"))
     joblib.dump(model, os.path.join(ARTIFACTS_DIR, "message_classifier.joblib"))
 
@@ -184,6 +184,7 @@ def train_anomaly_detector(seed: int = 42):
     f1 = float(f1_score(y_test, y_pred, zero_division=0))
     auc = float(roc_auc_score(y_test, raw_scores))
 
+    os.makedirs(ARTIFACTS_DIR, exist_ok=True)
     joblib.dump(iso_forest, os.path.join(ARTIFACTS_DIR, "anomaly_detector.joblib"))
     print(
         f"[ML] Anomaly Detector ({MODEL_VERSION_ANOMALY}): "
@@ -205,6 +206,7 @@ def train_anomaly_detector(seed: int = 42):
 
 
 def train_all():
+    os.makedirs(ARTIFACTS_DIR, exist_ok=True)
     print("=== Training UPI SHIELD Machine Learning Models ===")
     msg_metrics = train_message_classifier()
     anom_metrics = train_anomaly_detector()

@@ -1,4 +1,5 @@
 import os
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -24,34 +25,60 @@ from app.database.session import Base, SessionLocal, engine
 from app.ml.train_models import ARTIFACTS_DIR, train_all
 from scripts.seed_database import seed_database
 
+_init_lock = threading.Lock()
+_initialized = False
+
+
+def ensure_initialized() -> bool:
+    """Idempotently initialize database schema, migrations, uploads dir, and seed data once per process."""
+    global _initialized
+    if _initialized:
+        return True
+
+    with _init_lock:
+        if _initialized:
+            return True
+
+        print("[UPI SHIELD] Initializing service — running database setup & migrations...")
+        try:
+            Base.metadata.create_all(bind=engine)
+            run_schema_upgrades(engine)
+        except Exception as exc:
+            print(f"[UPI SHIELD] Database schema initialization error: {type(exc).__name__}: {exc}")
+            return False
+
+        try:
+            os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+        except OSError as exc:
+            print(f"[UPI SHIELD] Upload directory warning: {type(exc).__name__}")
+
+        msg_model = os.path.join(ARTIFACTS_DIR, "message_classifier.joblib")
+        if not os.path.exists(msg_model) and not settings.is_vercel:
+            print("[UPI SHIELD] ML artifacts missing — training models...")
+            try:
+                train_all()
+            except Exception as exc:
+                print(f"[UPI SHIELD] ML training error (rule-based fallback active): {type(exc).__name__}")
+
+        try:
+            seed_database()
+        except Exception as exc:
+            print(f"[UPI SHIELD] Auto-seed note: {type(exc).__name__}")
+
+        try:
+            if settings.MONGODB_ENABLED and mongo_manager.connect():
+                with SessionLocal() as session:
+                    mongo_manager.sync_from_sqlite(session)
+        except Exception as exc:
+            print(f"[UPI SHIELD] MongoDB note: {type(exc).__name__}")
+
+        _initialized = True
+        return True
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    print("[UPI SHIELD] Starting service — running database setup & migrations...")
-    Base.metadata.create_all(bind=engine)
-    run_schema_upgrades(engine)
-    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-
-    msg_model = os.path.join(ARTIFACTS_DIR, "message_classifier.joblib")
-    if not os.path.exists(msg_model):
-        print("[UPI SHIELD] ML artifacts missing — training models...")
-        try:
-            train_all()
-        except Exception as exc:
-            print(f"[UPI SHIELD] ML training error (rule-based fallback active): {type(exc).__name__}")
-
-    try:
-        seed_database()
-    except Exception as exc:
-        print(f"[UPI SHIELD] Auto-seed note: {type(exc).__name__}")
-
-    try:
-        if mongo_manager.connect():
-            with SessionLocal() as session:
-                mongo_manager.sync_from_sqlite(session)
-    except Exception as exc:
-        print(f"[UPI SHIELD] MongoDB note: {type(exc).__name__}")
-
+    ensure_initialized()
     yield
     mongo_manager.close()
 
@@ -70,9 +97,11 @@ app = FastAPI(
 )
 
 
-# Security response headers middleware
+# Security response headers middleware (+ lazy init fallback for serverless cold starts)
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
+    if not _initialized and request.url.path.startswith(settings.API_V1_STR) and request.url.path != "/api/health":
+        ensure_initialized()
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
@@ -125,8 +154,13 @@ def health_check():
         "environment": settings.APP_ENV,
         "database": {
             "primary": "SQLite / PostgreSQL (SQLAlchemy)",
+            "initialized": _initialized,
+            "ephemeral_sqlite": bool(
+                settings.is_vercel and settings.DATABASE_URL.startswith("sqlite:////tmp")
+            ),
             "mongodb_status": mongo_manager.get_stats().get("status", "disconnected"),
         },
+        "deployment_runtime": "vercel-serverless" if settings.is_vercel else "standard",
         "active_modules": [
             "NLP Multilingual Scam Detector",
             "URL Phishing Static Analyzer (SSRF-safe)",

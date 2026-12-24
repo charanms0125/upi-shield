@@ -539,6 +539,14 @@ def retrain_models(
     admin_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
+    if settings.is_vercel:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail=(
+                "Live model retraining writes artifacts to disk and is disabled on read-only serverless deployments. "
+                "Retrain models locally or in CI and redeploy the updated artifacts."
+            ),
+        )
     try:
         metrics = train_all()
         # Reload live services so new model takes effect immediately
@@ -620,6 +628,10 @@ def get_system_health(
     return {
         "status": "healthy" if db_ok else "degraded",
         "environment": settings.APP_ENV,
+        "deployment_runtime": "vercel-serverless" if settings.is_vercel else "standard",
+        "ephemeral_storage_warning": bool(
+            settings.is_vercel and settings.DATABASE_URL.startswith("sqlite:////tmp")
+        ),
         "version": settings.PROJECT_VERSION,
         "database": {
             "primary_connected": db_ok,
