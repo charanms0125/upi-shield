@@ -1,16 +1,51 @@
 {
+  "version": "nlp-v2.0",
   "model_name": "Multilingual NLP Scam Classifier",
-  "model_type": "TF-IDF + Calibrated Logistic Regression",
-  "accuracy": 1.0,
-  "precision": 1.0,
+  "model_type": "Word+Char TF-IDF FeatureUnion + Balanced Logistic Regression",
+  "accuracy": 0.8889,
+  "precision": 0.7288,
   "recall": 1.0,
-  "f1_score": 1.0,
+  "f1_score": 0.8431,
+  "roc_auc": 0.9916,
+  "cv_f1_mean": 0.8378,
+  "cv_f1_std": 0.0527,
   "confusion_matrix": {
-    "tn": 150,
-    "fp": 0,
+    "tn": 255,
+    "fp": 48,
     "fn": 0,
-    "tp": 150
+    "tp": 129
   },
-  "training_sample_count": 1200,
-  "synthetic_disclaimer": "Performance shown is based on synthetic/demo data and does not represent production fraud-detection accuracy."
+  "threshold_calibration": {
+    "low_0_29_count": 30,
+    "low_0_29_scam_rate": 0.0,
+    "suspicious_30_69_count": 268,
+    "suspicious_30_69_scam_rate": 0.0149,
+    "high_70_100_count": 134,
+    "high_70_100_scam_rate": 0.9328
+  },
+  "training_sample_count": 1560,
+  "test_sample_count": 432,
+  "trained_at": "2026-12-24T15:28:15.827656Z",
+  "dataset_summary": "Synthetic corpus (en/hi/kn/te/ta/mr) with hard negatives, code-mixed lures, and overlapping boundary texts. Evaluated using leakage-free GroupShuffleSplit & 5-fold StratifiedGroupKFold on template_id.",
+  "calibration_notes": "Illustrative risk bands: 0-29 Low Risk, 30-69 Suspicious, 70-100 High Risk. Must be re-calibrated against real labeled production data before commercial deployment.",
+  "synthetic_disclaimer": "All metrics reported here are evaluated on a synthetic holdout dataset generated in-repo and do NOT represent real-world production fraud-detection accuracy.",
+  "anomaly_model": {
+    "version": "iso-v2.0",
+    "algorithm": "Isolation Forest (unsupervised, 150 trees, contamination=0.10)",
+    "features": [
+      "amount",
+      "hour",
+      "is_new_recipient",
+      "location_change",
+      "device_change",
+      "frequency_today"
+    ],
+    "accuracy": 0.9592,
+    "precision": 0.8033,
+    "recall": 0.784,
+    "f1_score": 0.7935,
+    "roc_auc": 0.9874,
+    "training_sample_count": 3750,
+    "test_sample_count": 1250
+  }
 }

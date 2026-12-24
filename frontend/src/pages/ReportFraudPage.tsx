@@ -1,379 +1,340 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  PhoneCall, ShieldAlert, AlertTriangle, FileText, CheckCircle2,
-  Printer, Download, ArrowRight, ExternalLink, Info, Copy, Check
+  AlertCircle,
+  AlertTriangle,
+  Check,
+  Copy,
+  ExternalLink,
+  FileWarning,
+  PhoneCall,
+  Printer,
+  Search,
+  Upload,
 } from 'lucide-react';
-import { reportsApi } from '../services/api';
-import { FraudIncidentSummary } from '../types';
+import { getApiErrorMessage, reportsApi } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { FraudIncidentSummary, FraudReportRecord } from '../types';
 
 export const ReportFraudPage: React.FC = () => {
-  const [lostMoney, setLostMoney] = useState<boolean | null>(true);
+  const { isAuthenticated } = useAuth();
+  const { showToast } = useToast();
 
-  // Form Fields
-  const [reportedUpi, setReportedUpi] = useState('sbi.helpline.nodal@ybl');
-  const [amountLost, setAmountLost] = useState(25000);
-  const [transactionRef, setTransactionRef] = useState('TXN-4920194819');
-  const [reportedPhone, setReportedPhone] = useState('+91 98765 43210');
+  const [reportedUpi, setReportedUpi] = useState('');
+  const [reportedUrl, setReportedUrl] = useState('');
+  const [reportedPhone, setReportedPhone] = useState('');
+  const [scamMessage, setScamMessage] = useState('');
+  const [transactionRef, setTransactionRef] = useState('');
+  const [amountLost, setAmountLost] = useState(0);
   const [scamType, setScamType] = useState('KYC Phishing');
-  const [description, setDescription] = useState('Received fake SMS threatening account suspension within 24h. Followed instructions to verify KYC and authorized transfer.');
-  const [screenshotName, setScreenshotName] = useState('screenshot_evidence.png');
+  const [description, setDescription] = useState('');
+  const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
 
-  const [loading, setLoading] = useState(false);
-  const [incidentSummary, setIncidentSummary] = useState<FraudIncidentSummary | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [summary, setSummary] = useState<FraudIncidentSummary | null>(null);
   const [copied, setCopied] = useState(false);
+
+  const [trackId, setTrackId] = useState('');
+  const [trackResult, setTrackResult] = useState<any>(null);
+  const [trackError, setTrackError] = useState('');
+  const [myReports, setMyReports] = useState<FraudReportRecord[]>([]);
+
+  const loadMyReports = () => {
+    if (!isAuthenticated) return;
+    reportsApi.getMine().then(setMyReports).catch(() => setMyReports([]));
+  };
+
+  useEffect(() => {
+    loadMyReports();
+  }, [isAuthenticated]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
+    setError('');
+    setSubmitting(true);
     try {
-      const summary = await reportsApi.submitReport({
-        reported_upi: reportedUpi,
-        reported_phone: reportedPhone,
-        transaction_ref: transactionRef,
-        amount_lost: Number(amountLost),
-        scam_type: scamType,
-        description: description,
-        screenshot_name: screenshotName
-      });
-      setIncidentSummary(summary);
-    } catch (e) {
-      console.error(e);
+      let res: FraudIncidentSummary;
+      if (evidenceFile) {
+        const fd = new FormData();
+        fd.append('scam_type', scamType);
+        if (reportedUpi.trim()) fd.append('reported_upi', reportedUpi.trim());
+        if (reportedUrl.trim()) fd.append('reported_url', reportedUrl.trim());
+        if (reportedPhone.trim()) fd.append('reported_phone', reportedPhone.trim());
+        if (scamMessage.trim()) fd.append('scam_message', scamMessage.trim());
+        if (transactionRef.trim()) fd.append('transaction_ref', transactionRef.trim());
+        fd.append('amount_lost', String(amountLost || 0));
+        if (description.trim()) fd.append('description', description.trim());
+        fd.append('evidence', evidenceFile);
+        res = await reportsApi.submitWithEvidence(fd);
+      } else {
+        res = await reportsApi.submitReport({
+          reported_upi: reportedUpi.trim() || undefined,
+          reported_url: reportedUrl.trim() || undefined,
+          reported_phone: reportedPhone.trim() || undefined,
+          scam_message: scamMessage.trim() || undefined,
+          transaction_ref: transactionRef.trim() || undefined,
+          amount_lost: Number(amountLost || 0),
+          scam_type: scamType,
+          description: description.trim() || undefined,
+        });
+      }
+      setSummary(res);
+      showToast(`Report ${res.incident_id} submitted as UNVERIFIED.`, 'success');
+      loadMyReports();
+    } catch (err) {
+      setError(getApiErrorMessage(err));
     } finally {
-      setLoading(false);
+      setSubmitting(false);
+    }
+  };
+
+  const handleTrack = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTrackError('');
+    setTrackResult(null);
+    if (!trackId.trim()) return;
+    try {
+      const res = await reportsApi.track(trackId.trim());
+      setTrackResult(res);
+    } catch (err) {
+      setTrackError(getApiErrorMessage(err));
     }
   };
 
   const handleCopy = () => {
-    if (!incidentSummary) return;
-    const text = `FRAUD INCIDENT SUMMARY
-Incident ID: ${incidentSummary.incident_id}
-Amount Lost: ₹${incidentSummary.amount_lost.toLocaleString('en-IN')}
-Reported UPI: ${incidentSummary.reported_upi}
-Transaction Ref: ${incidentSummary.transaction_ref}
-Scam Type: ${incidentSummary.scam_type}
-Date: ${incidentSummary.created_at}
-Helpline: Call 1930 immediately
-Portal: https://cybercrime.gov.in`;
+    if (!summary) return;
+    const text = `UPI SHIELD INCIDENT BRIEF\nID: ${summary.incident_id}\nStatus: ${summary.status} (${summary.verification_status})\nScam Type: ${summary.scam_type}\nUPI: ${summary.reported_upi || 'N/A'}\nURL: ${summary.reported_url || 'N/A'}\nAmount Lost: INR ${summary.amount_lost}\nHelpline: Call 1930 | https://cybercrime.gov.in`;
     navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 pb-16 pt-4">
-      {/* Title */}
-      <div className="space-y-2">
-        <div className="flex items-center gap-2">
-          <div className="p-2 rounded-lg bg-red-500/10 text-red-400">
-            <PhoneCall className="w-5 h-5" />
-          </div>
-          <span className="text-xs font-mono font-semibold uppercase text-red-400 tracking-wider">
-            1930 EMERGENCY RESPONSE WORKFLOW
-          </span>
+    <div className="space-y-6 animate-fade-in max-w-6xl mx-auto">
+      <div className="space-y-1.5">
+        <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase text-red-400 tracking-wider">
+          <FileWarning className="w-3.5 h-3.5" />
+          <span>Fraud Reporting & 1930 Workflow</span>
         </div>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-          Financial Cyber Fraud Emergency Response & Incident Intake
+          Report Suspicious Activity
         </h1>
         <p className="text-xs sm:text-sm text-slate-400 max-w-3xl">
-          National Cyber Crime Reporting guidance. Rapid incident summary generator formatted for official
-          complaints to banks, NPCI, and the Ministry of Home Affairs 1930 cyber-fraud helpline.
+          Submit suspicious UPI IDs, phishing URLs, scam messages, and validated screenshot evidence.
+          Reports are logged as <strong className="text-amber-300">UNVERIFIED</strong> until reviewed by an administrator — never automatically labeled confirmed fraud.
         </p>
       </div>
 
-      {/* Initial Filter Question */}
-      <div className="cyber-card p-6 space-y-4">
-        <h2 className="text-sm font-bold text-white uppercase tracking-wider">
-          CRITICAL TRIAGE QUESTION:
-        </h2>
-        <p className="text-base font-medium text-slate-200">
-          Have you already authorized a transaction or lost money to a suspected scammer?
-        </p>
-        <div className="flex flex-wrap gap-3 pt-1">
-          <button
-            onClick={() => { setLostMoney(true); setIncidentSummary(null); }}
-            className={`px-5 py-2.5 rounded-xl font-bold text-xs transition-all flex items-center gap-2 ${
-              lostMoney === true
-                ? 'bg-red-600 text-white shadow-lg shadow-red-600/30'
-                : 'bg-slate-900 text-slate-300 border border-slate-700 hover:bg-slate-800'
-            }`}
-          >
-            <ShieldAlert className="w-4 h-4" />
-            <span>YES — Money Has Been Debited</span>
-          </button>
-          <button
-            onClick={() => { setLostMoney(false); setIncidentSummary(null); }}
-            className={`px-5 py-2.5 rounded-xl font-bold text-xs transition-all flex items-center gap-2 ${
-              lostMoney === false
-                ? 'bg-cyan-600 text-white shadow-lg shadow-cyan-600/30'
-                : 'bg-slate-900 text-slate-300 border border-slate-700 hover:bg-slate-800'
-            }`}
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>NO — I Suspended / Blocked It In Time</span>
-          </button>
-        </div>
-      </div>
-
-      {/* IF NO MONEY LOST */}
-      {lostMoney === false && (
-        <div className="cyber-card p-6 space-y-4 animate-fade-in border-emerald-500/30">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
-              <CheckCircle2 className="w-6 h-6" />
-            </div>
-            <div>
-              <h3 className="font-bold text-white text-base">Great job avoiding financial loss!</h3>
-              <p className="text-xs text-slate-400">Follow these proactive prevention protocols to stay secure:</p>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 text-xs">
-            <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
-              <span className="font-bold text-slate-200">1. Block & Report Contact</span>
-              <p className="text-slate-400 text-[11px]">Block the sender's phone number and report spam on WhatsApp or your SMS client.</p>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
-              <span className="font-bold text-slate-200">2. Rotate UPI PIN</span>
-              <p className="text-slate-400 text-[11px]">If you entered your UPI PIN on any third-party link or form, change it immediately in your official bank app.</p>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
-              <span className="font-bold text-slate-200">3. Check App Permissions</span>
-              <p className="text-slate-400 text-[11px]">Ensure no remote desktop applications (e.g. AnyDesk, TeamViewer) were installed on your smartphone.</p>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
-              <span className="font-bold text-slate-200">4. Report Suspicious VPA</span>
-              <p className="text-slate-400 text-[11px]">Use our "Check UPI" scanner to contribute this identifier to community threat telemetry.</p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* IF MONEY LOST: EMERGENCY INTAKE FORM */}
-      {lostMoney === true && !incidentSummary && (
-        <form onSubmit={handleSubmit} className="cyber-card p-6 sm:p-8 space-y-6 animate-fade-in">
-          {/* Urgent Banner */}
-          <div className="p-4 rounded-xl bg-red-950/40 border border-red-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-3">
-              <PhoneCall className="w-5 h-5 text-red-400 shrink-0" />
-              <div>
-                <span className="font-bold text-red-300 text-sm">GOLDEN HOUR IMMEDIATE ACTION: CALL 1930</span>
-                <p className="text-red-200/80 text-[11px] mt-0.5">
-                  Reporting within 2-3 hours enables law enforcement to freeze funds across downstream bank accounts.
-                </p>
-              </div>
-            </div>
-            <a href="tel:1930" className="cyber-button-danger py-2 px-4 text-xs font-bold shrink-0">
-              Call 1930 Now
-            </a>
-          </div>
-
-          <h3 className="font-bold text-white text-base border-b border-slate-800 pb-3">
-            LOG FRAUD INCIDENT DETAILS (SYNTHETIC DEMO)
-          </h3>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-            <div>
-              <label className="text-slate-400 font-medium mb-1 block">Fraudulent / Recipient UPI ID</label>
-              <input
-                type="text"
-                value={reportedUpi}
-                onChange={(e) => setReportedUpi(e.target.value)}
-                required
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 font-mono text-white focus:border-red-500"
-              />
-            </div>
-
-            <div>
-              <label className="text-slate-400 font-medium mb-1 block">Amount Defrauded (₹)</label>
-              <input
-                type="number"
-                value={amountLost}
-                onChange={(e) => setAmountLost(Number(e.target.value))}
-                required
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 font-mono font-bold text-white focus:border-red-500"
-              />
-            </div>
-
-            <div>
-              <label className="text-slate-400 font-medium mb-1 block">Transaction Reference / UTR Number</label>
-              <input
-                type="text"
-                value={transactionRef}
-                onChange={(e) => setTransactionRef(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 font-mono text-white focus:border-red-500"
-              />
-            </div>
-
-            <div>
-              <label className="text-slate-400 font-medium mb-1 block">Scammer Phone / WhatsApp Number</label>
-              <input
-                type="text"
-                value={reportedPhone}
-                onChange={(e) => setReportedPhone(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 font-mono text-white focus:border-red-500"
-              />
-            </div>
-
-            <div>
-              <label className="text-slate-400 font-medium mb-1 block">Scam Modus Operandi / Category</label>
-              <select
-                value={scamType}
-                onChange={(e) => setScamType(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-white focus:border-red-500"
-              >
-                <option value="KYC Phishing">KYC Phishing / Bank Account Closure Threat</option>
-                <option value="Electricity Bill Scam">Electricity Bill Disconnection Threat</option>
-                <option value="Fake Refund / Reward">Fake Refund / Reverse Payment Request</option>
-                <option value="AnyDesk / Customer Care">Customer Care Remote Access (AnyDesk/TeamViewer)</option>
-                <option value="Work From Home / Task">Work From Home / Telegram Task Scam</option>
-                <option value="Police / Digital Arrest">Police / CBI Digital Arrest Extortion</option>
-                <option value="Malicious QR Code">Deceptive Merchant QR Payment Code</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="text-slate-400 font-medium mb-1 block">Screenshot Evidence Filename</label>
-              <input
-                type="text"
-                value={screenshotName}
-                onChange={(e) => setScreenshotName(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-white focus:border-red-500"
-              />
-            </div>
-          </div>
-
+      {/* Emergency 1930 Banner */}
+      <div className="p-4 rounded-2xl bg-red-950/30 border border-red-500/35 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+        <div className="flex items-start gap-3">
+          <PhoneCall className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
           <div>
-            <label className="text-slate-400 text-xs font-medium mb-1 block">Incident Description</label>
-            <textarea
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-white focus:border-red-500 leading-relaxed font-sans"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full cyber-button-danger py-3.5 text-sm font-bold shadow-lg shadow-red-600/30"
-          >
-            {loading ? 'Compiling Incident Dossier...' : 'GENERATE FRAUD INCIDENT SUMMARY & 1930 BRIEF'}
-          </button>
-        </form>
-      )}
-
-      {/* GENERATED FRAUD INCIDENT SUMMARY */}
-      {incidentSummary && (
-        <div className="cyber-card p-6 sm:p-8 space-y-6 animate-fade-in border-red-500/40">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
-            <div>
-              <span className="text-xs font-mono text-red-400 font-bold tracking-wider uppercase">
-                OFFICIAL INCIDENT DOSSIER
-              </span>
-              <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
-                Incident ID: {incidentSummary.incident_id}
-              </h2>
-              <p className="text-xs text-slate-400">Generated on {incidentSummary.created_at}</p>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleCopy}
-                className="cyber-button-secondary py-1.5 px-3 text-xs"
-              >
-                {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copied ? 'Copied' : 'Copy Brief'}</span>
-              </button>
-              <button
-                onClick={() => window.print()}
-                className="cyber-button-secondary py-1.5 px-3 text-xs"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Print Dossier</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Key Facts Summary Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div className="bg-slate-900 p-3 rounded-xl border border-slate-800 space-y-1">
-              <span className="text-slate-500 text-[11px] uppercase font-mono">Amount Defrauded</span>
-              <div className="text-lg font-bold font-mono text-red-400">
-                ₹{incidentSummary.amount_lost.toLocaleString('en-IN')}
-              </div>
-            </div>
-
-            <div className="bg-slate-900 p-3 rounded-xl border border-slate-800 space-y-1">
-              <span className="text-slate-500 text-[11px] uppercase font-mono">Reported Beneficiary</span>
-              <div className="font-bold font-mono text-cyan-400 truncate">
-                {incidentSummary.reported_upi}
-              </div>
-            </div>
-
-            <div className="bg-slate-900 p-3 rounded-xl border border-slate-800 space-y-1">
-              <span className="text-slate-500 text-[11px] uppercase font-mono">Modus Operandi</span>
-              <div className="font-bold text-white truncate">
-                {incidentSummary.scam_type}
-              </div>
-            </div>
-
-            <div className="bg-slate-900 p-3 rounded-xl border border-slate-800 space-y-1">
-              <span className="text-slate-500 text-[11px] uppercase font-mono">Threat Severity</span>
-              <div className="font-bold text-red-400 font-mono">
-                🔴 {incidentSummary.risk_category}
-              </div>
-            </div>
-          </div>
-
-          {/* Official 1930 Advisory Card */}
-          <div className="p-4 rounded-xl bg-red-950/30 border border-red-500/40 text-xs space-y-2">
-            <div className="font-bold text-red-300 flex items-center gap-1.5 text-sm">
-              <PhoneCall className="w-4 h-4 text-red-400" />
-              <span>OFFICIAL NATIONAL CYBERCRIME HELPLINE (1930) ADVISORY</span>
-            </div>
-            <p className="text-red-200/90 leading-relaxed font-normal">
-              {incidentSummary.official_1930_advisory}
+            <p className="font-bold text-red-200 text-sm">Lost money? Call 1930 immediately</p>
+            <p className="text-red-200/80 text-[11px] mt-0.5">
+              UPI SHIELD does not auto-submit complaints to government agencies. Use this summary when filing at cybercrime.gov.in.
             </p>
           </div>
+        </div>
+        <a href="tel:1930" className="cyber-button-danger shrink-0">Dial 1930</a>
+      </div>
 
-          {/* Recommended Immediate Steps Checklist */}
-          <div className="space-y-2">
-            <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
-              MANDATORY IMMEDIATE PROTOCOLS
-            </h4>
-            <div className="space-y-2 text-xs">
-              {incidentSummary.recommended_immediate_steps.map((step, idx) => (
-                <div key={idx} className="p-3 rounded-xl bg-slate-900/60 border border-slate-800/80 flex items-start gap-2.5 text-slate-300">
-                  <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
-                  <span>{step}</span>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-8 space-y-6">
+          {!summary ? (
+            <form onSubmit={handleSubmit} className="cyber-card p-6 space-y-4">
+              <h2 className="font-bold text-white text-base border-b border-[#1B3158] pb-3">Submit Fraud Report</h2>
+
+              {error && (
+                <div className="p-3 rounded-xl bg-red-950/35 border border-red-500/35 text-red-200 text-xs flex items-start gap-2" role="alert">
+                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <span>{error}</span>
                 </div>
-              ))}
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="rf-type" className="fintech-label">Scam Category *</label>
+                  <select id="rf-type" value={scamType} onChange={(e) => setScamType(e.target.value)} className="fintech-input">
+                    <option value="KYC Phishing">KYC Phishing</option>
+                    <option value="Electricity Bill Scam">Electricity Bill Threat</option>
+                    <option value="Fake Refund / Cashback">Fake Refund / Cashback</option>
+                    <option value="Phishing URL">Phishing Payment Link</option>
+                    <option value="Remote Access Scam">AnyDesk / Customer Care Scam</option>
+                    <option value="Job / Task Scam">Work From Home / Task Scam</option>
+                    <option value="Police / Digital Arrest">Police / Legal Impersonation</option>
+                    <option value="Malicious QR Code">Deceptive QR Code</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="rf-upi" className="fintech-label">Suspicious UPI ID</label>
+                  <input id="rf-upi" type="text" value={reportedUpi} onChange={(e) => setReportedUpi(e.target.value)} className="fintech-input font-mono text-xs" placeholder="example@ybl" />
+                </div>
+                <div>
+                  <label htmlFor="rf-url" className="fintech-label">Fraudulent Payment Link / URL</label>
+                  <input id="rf-url" type="text" value={reportedUrl} onChange={(e) => setReportedUrl(e.target.value)} className="fintech-input font-mono text-xs" placeholder="http://suspicious-site.top/..." />
+                </div>
+                <div>
+                  <label htmlFor="rf-phone" className="fintech-label">Suspicious Phone Number</label>
+                  <input id="rf-phone" type="text" value={reportedPhone} onChange={(e) => setReportedPhone(e.target.value)} className="fintech-input font-mono text-xs" placeholder="+91 98XXXXXXXX" />
+                </div>
+                <div>
+                  <label htmlFor="rf-amt" className="fintech-label">Amount Lost (INR, 0 if avoided)</label>
+                  <input id="rf-amt" type="number" min={0} value={amountLost} onChange={(e) => setAmountLost(Number(e.target.value))} className="fintech-input font-mono" />
+                </div>
+                <div>
+                  <label htmlFor="rf-ref" className="fintech-label">UTR / Transaction Reference</label>
+                  <input id="rf-ref" type="text" value={transactionRef} onChange={(e) => setTransactionRef(e.target.value)} className="fintech-input font-mono text-xs" placeholder="Optional" />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="rf-msg" className="fintech-label">Scam Message Content (do NOT include OTP/PIN)</label>
+                <textarea id="rf-msg" rows={2} value={scamMessage} onChange={(e) => setScamMessage(e.target.value)} className="fintech-input text-xs" placeholder="Paste the SMS / WhatsApp text received..." />
+              </div>
+
+              <div>
+                <label htmlFor="rf-desc" className="fintech-label">Incident Description</label>
+                <textarea id="rf-desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} className="fintech-input text-xs" placeholder="Describe what happened..." />
+              </div>
+
+              <div>
+                <label htmlFor="rf-file" className="flex items-center justify-center gap-2 p-3.5 rounded-xl border border-dashed border-[#274375] hover:border-sky-400/60 bg-[#091326] text-xs text-slate-300 cursor-pointer">
+                  <Upload className="w-4 h-4 text-sky-400" />
+                  <span>
+                    {evidenceFile ? `Evidence: ${evidenceFile.name} (${(evidenceFile.size / 1024).toFixed(1)} KB)` : 'Attach Screenshot Evidence (optional • PNG/JPEG/WebP, max 5 MB)'}
+                  </span>
+                  <input
+                    id="rf-file"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(e) => setEvidenceFile(e.target.files?.[0] || null)}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+
+              <button type="submit" disabled={submitting} className="w-full cyber-button-danger py-3">
+                {submitting ? 'Submitting Report...' : 'Submit Report & Generate 1930 Brief'}
+              </button>
+            </form>
+          ) : (
+            <div className="cyber-card p-6 space-y-5 border-amber-500/35">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#1B3158] pb-4">
+                <div>
+                  <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                    {summary.status} • {summary.verification_status}
+                  </span>
+                  <h2 className="text-xl font-extrabold text-white mt-2 font-mono">{summary.incident_id}</h2>
+                  <p className="text-xs text-slate-400">{summary.created_at}</p>
+                </div>
+                <div className="flex gap-2 no-print">
+                  <button type="button" onClick={handleCopy} className="cyber-button-secondary py-2 px-3 text-xs">
+                    {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copied ? 'Copied' : 'Copy'}</span>
+                  </button>
+                  <button type="button" onClick={() => window.print()} className="cyber-button-secondary py-2 px-3 text-xs">
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Print</span>
+                  </button>
+                </div>
+              </div>
+
+              {summary.is_duplicate && (
+                <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/35 text-xs text-amber-200 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <span>
+                    Possible duplicate detected: matches an earlier report ({summary.duplicate_of_incident_id}). Both are linked for admin review.
+                  </span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-[#091326] border border-[#1B3158]">
+                  <span className="text-[10px] text-slate-400 uppercase">Amount</span>
+                  <div className="font-mono font-bold text-white">₹{summary.amount_lost.toLocaleString('en-IN')}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-[#091326] border border-[#1B3158]">
+                  <span className="text-[10px] text-slate-400 uppercase">UPI ID</span>
+                  <div className="font-mono text-sky-300 truncate">{summary.reported_upi || '—'}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-[#091326] border border-[#1B3158]">
+                  <span className="text-[10px] text-slate-400 uppercase">Category</span>
+                  <div className="text-white truncate">{summary.scam_type}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-[#091326] border border-[#1B3158]">
+                  <span className="text-[10px] text-slate-400 uppercase">Risk Tier</span>
+                  <div className="font-mono font-bold text-amber-300">{summary.risk_category}</div>
+                </div>
+              </div>
+
+              <div className="space-y-2 text-xs">
+                {summary.recommended_immediate_steps.map((s, i) => (
+                  <div key={i} className="p-2.5 rounded-xl bg-[#091326] border border-[#1B3158] text-slate-200">{s}</div>
+                ))}
+              </div>
+
+              <p className="text-[11px] text-slate-400">{summary.disclaimer}</p>
+
+              <div className="flex flex-wrap gap-2.5 no-print">
+                <a href="https://cybercrime.gov.in" target="_blank" rel="noopener noreferrer" className="cyber-button-primary">
+                  <span>Open cybercrime.gov.in</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+                <button type="button" onClick={() => setSummary(null)} className="cyber-button-secondary">
+                  Submit Another Report
+                </button>
+              </div>
             </div>
-          </div>
+          )}
+        </div>
 
-          {/* Portal Action Buttons */}
-          <div className="pt-2 flex flex-col sm:flex-row gap-3">
-            <a
-              href="https://cybercrime.gov.in"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="cyber-button-primary flex-1 py-3 text-xs font-bold"
-            >
-              <span>Submit Formally on cybercrime.gov.in</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-            <button
-              onClick={() => { setIncidentSummary(null); }}
-              className="cyber-button-secondary py-3 px-6 text-xs font-semibold"
-            >
-              File Another Demo Incident
-            </button>
-          </div>
+        {/* Right Sidebar: Track Status + My Reports */}
+        <div className="lg:col-span-4 space-y-5">
+          <form onSubmit={handleTrack} className="cyber-card p-5 space-y-3">
+            <h3 className="font-bold text-white text-sm flex items-center gap-2">
+              <Search className="w-4 h-4 text-sky-400" />
+              Track Report Status
+            </h3>
+            <div className="flex gap-2">
+              <label htmlFor="track-id" className="sr-only">Incident ID</label>
+              <input id="track-id" type="text" value={trackId} onChange={(e) => setTrackId(e.target.value)} placeholder="UPI-2026-XXXXXX" className="fintech-input font-mono text-xs flex-1" />
+              <button type="submit" className="cyber-button-secondary px-3 py-2 text-xs">Track</button>
+            </div>
+            {trackError && <p className="text-xs text-red-300">{trackError}</p>}
+            {trackResult && (
+              <div className="p-3 rounded-xl bg-[#091326] border border-[#1B3158] text-xs space-y-1">
+                <div className="font-mono font-bold text-sky-300">{trackResult.incident_id}</div>
+                <div>Status: <span className="font-semibold text-white">{trackResult.status}</span></div>
+                <div>Verification: <span className="font-semibold text-amber-300">{trackResult.verification_status}</span></div>
+                {trackResult.admin_notes && <div className="text-slate-300 pt-1">Note: {trackResult.admin_notes}</div>}
+              </div>
+            )}
+          </form>
 
-          <div className="text-[11px] text-slate-500 text-center font-mono">
-            * UPI SHIELD prepares official summaries. In accordance with safety standards, complaints are not automatically submitted to government databases without authorized police API integration.
+          <div className="cyber-card p-5 space-y-3">
+            <h3 className="font-bold text-white text-sm">My Submitted Reports</h3>
+            {!isAuthenticated ? (
+              <p className="text-xs text-slate-400">Sign in to view and track your personal submitted reports.</p>
+            ) : myReports.length === 0 ? (
+              <p className="text-xs text-slate-500">You have not submitted any reports yet.</p>
+            ) : (
+              <div className="space-y-2 max-h-80 overflow-y-auto">
+                {myReports.map((r) => (
+                  <div key={r.id} className="p-3 rounded-xl bg-[#091326] border border-[#1B3158] text-xs space-y-1">
+                    <div className="flex justify-between font-mono">
+                      <span className="text-sky-300 font-semibold">{r.incident_id}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">{r.status}</span>
+                    </div>
+                    <div className="text-slate-300 truncate">{r.reported_upi || r.reported_url || r.scam_type}</div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 };

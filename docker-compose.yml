@@ -9,11 +9,17 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - SECRET_KEY=upishield-hackathon-demo-key-2026
-      - DATABASE_URL=sqlite:///./upi_shield.db
+      - APP_ENV=${APP_ENV:-development}
+      - SECRET_KEY=${SECRET_KEY:-}
+      - DATABASE_URL=${DATABASE_URL:-sqlite:///./upi_shield.db}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost,http://localhost:5173,http://127.0.0.1:5173}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - MONGODB_ENABLED=${MONGODB_ENABLED:-false}
     volumes:
       - ./backend/upi_shield.db:/app/upi_shield.db
       - ./backend/app/ml/artifacts:/app/app/ml/artifacts
+      - ./backend/uploads:/app/uploads
     restart: unless-stopped
 
   frontend:

@@ -1,81 +1,79 @@
 import re
-from typing import Dict, Any, List
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
 from sqlalchemy.orm import Session
-from app.database.models import UPIIdentifier, FraudReport
+
+from app.core.security import classify_risk_score
+from app.database.models import FraudReport, SuspiciousEntity, UPIIdentifier
 
 VALID_HANDLES = {
     "okaxis", "oksbi", "okhdfcbank", "okicici", "ybl", "ibl", "axl",
-    "paytm", "apl", "barodampay", "federal", "indus", "kotak", "upi"
+    "paytm", "apl", "barodampay", "federal", "indus", "kotak", "upi",
+    "icici", "hdfcbank", "axis", "sbi", "ptyes", "ptaxis", "pthdfc", "ptsbi",
 }
 
 SUSPICIOUS_UPI_KEYWORDS = [
-    "support", "helpdesk", "nodal", "refund", "kyc", "officer", "verification",
-    "customercare", "reward", "prize", "cbi", "police", "claim", "bill", "urgent",
-    "headquarters", "dept", "executive", "admin", "agent", "service", "tollfree"
+    "support", "helpdesk", "helpline", "nodal", "refund", "kyc", "officer",
+    "verification", "customercare", "reward", "prize", "cbi", "police",
+    "claim", "bill", "urgent", "headquarters", "dept", "executive", "admin",
+    "agent", "tollfree", "settlement", "lottery", "winner",
 ]
 
-KNOWN_DEMO_REPORTS: Dict[str, Dict[str, Any]] = {
-    "sbi.helpline.nodal@ybl": {"reports": 18, "connected": 8, "risk": 94.0, "status": "HIGH_RISK"},
-    "hdfc.kyc.verification@oksbi": {"reports": 14, "connected": 6, "risk": 91.0, "status": "HIGH_RISK"},
-    "electricity.bill.desk99@paytm": {"reports": 11, "connected": 5, "risk": 89.0, "status": "HIGH_RISK"},
-    "refund.desk.officer@okaxis": {"reports": 15, "connected": 7, "risk": 92.0, "status": "HIGH_RISK"},
-    "cbi.cyber.fine.settlement@axl": {"reports": 9, "connected": 4, "risk": 95.0, "status": "HIGH_RISK"},
-    "telegram.earn.money77@ybl": {"reports": 8, "connected": 4, "risk": 87.0, "status": "SUSPICIOUS"},
-    "support-example123@upi": {"reports": 14, "connected": 8, "risk": 87.0, "status": "SUSPICIOUS"},
-    "rajesh123@upi": {"reports": 6, "connected": 4, "risk": 78.0, "status": "SUSPICIOUS"},
-    "vikram@okhdfcbank": {"reports": 0, "connected": 1, "risk": 8.0, "status": "SAFE"},
-    "swiggy@icici": {"reports": 0, "connected": 1, "risk": 2.0, "status": "SAFE"},
-    "dmart.retail@hdfcbank": {"reports": 0, "connected": 1, "risk": 2.0, "status": "SAFE"}
-}
+VPA_PATTERN = re.compile(r"^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,32}$")
+
 
 class UPIAnalyzerService:
-    def analyze(self, upi_id: str, db: Session = None) -> Dict[str, Any]:
-        normalized = upi_id.strip().lower()
+    def analyze(self, upi_id: str, db: Optional[Session] = None) -> Dict[str, Any]:
+        normalized = (upi_id or "").strip().lower()
         patterns: List[str] = []
         feature_contributions: Dict[str, float] = {}
-        risk_score = 10.0
+        risk_score = 5.0
 
-        # Syntax check
-        if "@" not in normalized:
+        if not VPA_PATTERN.match(normalized):
             return {
                 "upi_id": upi_id,
                 "handle": "invalid",
                 "display_name": None,
-                "risk_score": 85.0,
+                "risk_score": 82.0,
                 "category": "HIGH",
                 "status": "HIGH_RISK",
                 "report_count": 0,
                 "connected_entities_count": 0,
                 "is_verified_merchant": False,
-                "suspicious_patterns": ["Malformed UPI ID format (Missing '@' separator)"],
-                "feature_contributions": {"Invalid Format": 85.0},
-                "recommendation": "Invalid UPI ID. Never proceed with payment to malformed identifiers."
+                "suspicious_patterns": ["Malformed UPI ID format (expected handle@psp)."],
+                "feature_contributions": {"Invalid VPA Syntax": 77.0},
+                "explanation": "Scored 82.0/100 (HIGH) because the identifier does not follow valid UPI VPA syntax.",
+                "recommendation": "Do NOT send money to a malformed UPI ID.",
+                "model_version": "upi-rules-v2.0",
+                "analysis_mode": "RULE_AND_DB_INTELLIGENCE",
+                "analyzed_at": datetime.utcnow().isoformat() + "Z",
             }
 
         username, handle = normalized.split("@", 1)
 
-        # 1. Handle validation
+        # 1. PSP handle check
         if handle not in VALID_HANDLES:
-            patterns.append(f"Uncommon or non-standard PSP handle '@{handle}'")
-            feature_contributions["Non-Standard PSP Handle"] = 15.0
-            risk_score += 15.0
+            patterns.append(f"Uncommon or unlisted PSP handle '@{handle}'")
+            feature_contributions["Uncommon PSP Handle"] = 14.0
+            risk_score += 14.0
 
-        # 2. Suspicious keywords in username
+        # 2. Deceptive social-engineering keywords in username
         matched_keywords = [kw for kw in SUSPICIOUS_UPI_KEYWORDS if kw in username]
         if matched_keywords:
-            patterns.append(f"Social engineering keywords in UPI username: {', '.join(matched_keywords)}")
-            weight = min(len(matched_keywords) * 20.0, 45.0)
+            patterns.append(f"Deceptive impersonation/lure keyword(s): {', '.join(matched_keywords[:5])}")
+            weight = min(len(matched_keywords) * 18.0, 46.0)
             feature_contributions["Deceptive Keywords"] = weight
             risk_score += weight
 
-        # 3. Excessive digits/noise
-        digits_count = sum(c.isdigit() for c in username)
+        # 3. Excessive numeric digits
+        digits_count = sum(ch.isdigit() for ch in username)
         if digits_count >= 5:
-            patterns.append("Excessive numeric characters indicating auto-generated/disposable UPI ID")
-            feature_contributions["Disposable VPA Pattern"] = 15.0
-            risk_score += 15.0
+            patterns.append("High digit count suggesting a disposable or auto-generated VPA")
+            feature_contributions["Disposable VPA Pattern"] = 14.0
+            risk_score += 14.0
 
-        # 4. Check synthetic database or demo report cache
+        # 4. Real database lookups (UPIIdentifier + SuspiciousEntity + FraudReport)
         report_count = 0
         connected_entities = 0
         is_verified = False
@@ -84,73 +82,95 @@ class UPIAnalyzerService:
             try:
                 record = db.query(UPIIdentifier).filter(UPIIdentifier.upi_id == normalized).first()
                 if record:
-                    report_count = record.report_count
-                    connected_entities = record.connected_entities_count
-                    is_verified = record.verified_merchant
-                    if record.risk_score > risk_score:
-                        risk_score = record.risk_score
-            except Exception as e:
-                print(f"[UPIAnalyzer] DB lookup error: {e}")
+                    report_count = max(report_count, int(record.report_count or 0))
+                    connected_entities = int(record.connected_entities_count or 0)
+                    is_verified = bool(record.verified_merchant)
+                    if not is_verified and record.risk_score > risk_score:
+                        risk_score = max(risk_score, float(record.risk_score))
 
-        # Fallback to demo report cache if DB didn't match
-        if report_count == 0 and normalized in KNOWN_DEMO_REPORTS:
-            known = KNOWN_DEMO_REPORTS[normalized]
-            report_count = known["reports"]
-            connected_entities = known["connected"]
-            risk_score = max(risk_score, known["risk"])
+                entity = (
+                    db.query(SuspiciousEntity)
+                    .filter(SuspiciousEntity.entity_type == "UPI", SuspiciousEntity.entity_value == normalized)
+                    .first()
+                )
+                if entity and entity.verification_status != "BENIGN":
+                    report_count = max(report_count, int(entity.report_count or 0))
+                    patterns.append(
+                        f"Listed in watchlist as {entity.verification_status} (source: {entity.source})"
+                    )
+                    feature_contributions["Watchlist Match"] = 28.0
+                    risk_score = max(risk_score, float(entity.risk_score))
 
-        if report_count > 0:
-            patterns.append(f"Reported {report_count} times by users in synthetic fraud intelligence database")
-            feature_contributions["Community Fraud Reports"] = min(report_count * 4.0, 35.0)
-            risk_score += min(report_count * 4.0, 35.0)
+                live_reports = (
+                    db.query(FraudReport)
+                    .filter(FraudReport.reported_upi == normalized)
+                    .count()
+                )
+                if live_reports > 0:
+                    report_count = max(report_count, live_reports)
+                    patterns.append(
+                        f"{live_reports} user-submitted report(s) recorded (unverified reports do not confirm fraud)"
+                    )
+                    feature_contributions["User Reports"] = min(live_reports * 10.0, 28.0)
+                    risk_score += min(live_reports * 8.0, 20.0)
+            except Exception as exc:
+                print(f"[UPIAnalyzer] DB lookup error: {type(exc).__name__}")
+
+        if report_count > 0 and not any("report" in p.lower() for p in patterns):
+            patterns.append(f"Referenced in {report_count} synthetic/community intelligence report(s)")
+            feature_contributions["Intelligence Reports"] = min(report_count * 3.0, 30.0)
+            risk_score += min(report_count * 3.0, 28.0)
 
         if connected_entities >= 3:
-            patterns.append(f"Linked to {connected_entities} connected entities in synthetic fraud graph")
-            feature_contributions["Graph Connections"] = min(connected_entities * 3.0, 20.0)
-            risk_score += min(connected_entities * 3.0, 20.0)
+            patterns.append(f"Linked to {connected_entities} entity nodes in synthetic graph")
+            feature_contributions["Graph Links"] = min(connected_entities * 2.5, 18.0)
+            risk_score += min(connected_entities * 2.5, 18.0)
 
-        # Verified merchant override
-        if is_verified or normalized in ["swiggy@icici", "dmart.retail@hdfcbank"]:
-            risk_score = 2.0
-            patterns = ["Verified official merchant VPA"]
-            feature_contributions = {"Verified Merchant": -50.0}
+        if is_verified and report_count == 0:
+            risk_score = 4.0
+            patterns = ["Marked as sample verified merchant in synthetic demo directory (verify independently in your UPI app)."]
+            feature_contributions = {"Sample Merchant Allowlist": -30.0}
 
-        risk_score = round(min(max(risk_score, 5.0), 99.0), 1)
+        risk_score = round(min(max(risk_score, 2.0), 99.0), 1)
+        category = classify_risk_score(risk_score)
+        status = "HIGH_RISK" if category == "HIGH" else ("SUSPICIOUS" if category == "SUSPICIOUS" else "LOW_RISK")
 
-        # Category and status
-        if risk_score >= 80:
-            category = "CRITICAL"
-            status = "HIGH_RISK"
+        if category == "HIGH":
             recommendation = (
-                "Potentially suspicious based on available signals. "
-                "Multiple reports and deceptive keywords identified. We strongly advise against transferring funds."
+                "High risk indicators present. Do NOT transfer money until recipient identity is verified independently."
             )
-        elif risk_score >= 60:
-            category = "HIGH"
-            status = "SUSPICIOUS"
-            recommendation = "Potentially suspicious based on available signals. Verify recipient identity before proceeding."
-        elif risk_score >= 30:
-            category = "SUSPICIOUS"
-            status = "SUSPICIOUS"
-            recommendation = "New or unverified payee. Double check payee details with the recipient."
+        elif category == "SUSPICIOUS":
+            recommendation = (
+                "Suspicious signals found. Confirm the payee's real name and purpose directly with a trusted source."
+            )
         else:
-            category = "LOW"
-            status = "SAFE"
-            recommendation = "No adverse signals found for this UPI ID in synthetic intelligence."
+            recommendation = (
+                "No strong risk indicators found in local records. Always confirm the displayed bank payee name before entering your UPI PIN."
+            )
+
+        explanation = (
+            f"Scored {risk_score}/100 ({category}) using VPA syntax rules and local database records "
+            f"(reports={report_count}, graph_links={connected_entities})."
+        )
 
         return {
-            "upi_id": upi_id,
+            "upi_id": normalized,
             "handle": handle,
-            "display_name": username.replace(".", " ").title(),
+            "display_name": username.replace(".", " ").replace("_", " ").title(),
             "risk_score": risk_score,
             "category": category,
             "status": status,
             "report_count": report_count,
             "connected_entities_count": connected_entities,
             "is_verified_merchant": is_verified,
-            "suspicious_patterns": patterns if patterns else ["Standard UPI address format"],
-            "feature_contributions": feature_contributions if feature_contributions else {"Normal Profile": 5.0},
-            "recommendation": recommendation
+            "suspicious_patterns": patterns if patterns else ["Standard VPA syntax; no adverse local records found."],
+            "feature_contributions": feature_contributions if feature_contributions else {"Normal Format Baseline": 5.0},
+            "explanation": explanation,
+            "recommendation": recommendation,
+            "model_version": "upi-rules-v2.0",
+            "analysis_mode": "RULE_AND_DB_INTELLIGENCE",
+            "analyzed_at": datetime.utcnow().isoformat() + "Z",
         }
+
 
 upi_analyzer = UPIAnalyzerService()

@@ -1,99 +1,185 @@
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
-from typing import Dict, Any, List
 from datetime import datetime, timedelta
+from typing import List, Optional
 
+from fastapi import APIRouter, Depends
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.api.auth import get_optional_user
+from app.database.models import Alert, FraudReport, RiskAssessment, Transaction, User
 from app.database.session import get_db
-from app.database.models import Transaction, Alert, RiskAssessment, FraudReport
 from app.schemas.fraud import AlertOut
 
 router = APIRouter(tags=["Dashboard & Alerts"])
 
+
 @router.get("/dashboard")
-def get_dashboard_summary(db: Session = Depends(get_db)):
-    # Calculate live stats or realistic fallback
-    total_txns = db.query(Transaction).count() or 1284
-    blocked_count = db.query(Transaction).filter(Transaction.status.in_(["BLOCKED", "FLAGGED"])).count() or 18
-    threats_detected = db.query(FraudReport).count() or 47
-    scans_performed = db.query(RiskAssessment).count() or 538
+def get_dashboard_summary(
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_user),
+):
+    """Real database-aggregated dashboard summary with explicit demo vs live distinction."""
+    total_txns = db.query(func.count(Transaction.id)).scalar() or 0
+    demo_txns = db.query(func.count(Transaction.id)).filter(Transaction.is_demo.is_(True)).scalar() or 0
+    blocked_count = (
+        db.query(func.count(Transaction.id))
+        .filter(Transaction.status.in_(["BLOCKED", "FLAGGED"]))
+        .scalar()
+        or 0
+    )
+    threats_detected = db.query(func.count(FraudReport.id)).scalar() or 0
 
-    # Fraud detection over time (Last 7 days)
+    scan_q = db.query(RiskAssessment)
+    if current_user and current_user.role != "admin":
+        my_scans = scan_q.filter(RiskAssessment.user_id == current_user.id).count()
+    else:
+        my_scans = scan_q.count()
+    scans_performed = scan_q.count()
+    live_scans = scan_q.filter(RiskAssessment.is_demo.is_(False)).count()
+    protected_volume = float(db.query(func.coalesce(func.sum(Transaction.amount), 0.0)).scalar() or 0.0)
+
+    # Real 7-day trend from RiskAssessment + Transaction
     today = datetime.utcnow().date()
-    fraud_over_time = [
-        {"date": (today - timedelta(days=6)).strftime("%d %b"), "scans": 74, "threats": 8, "blocked": 3},
-        {"date": (today - timedelta(days=5)).strftime("%d %b"), "scans": 92, "threats": 12, "blocked": 5},
-        {"date": (today - timedelta(days=4)).strftime("%d %b"), "scans": 88, "threats": 9, "blocked": 4},
-        {"date": (today - timedelta(days=3)).strftime("%d %b"), "scans": 115, "threats": 15, "blocked": 6},
-        {"date": (today - timedelta(days=2)).strftime("%d %b"), "scans": 130, "threats": 19, "blocked": 8},
-        {"date": (today - timedelta(days=1)).strftime("%d %b"), "scans": 142, "threats": 22, "blocked": 9},
-        {"date": today.strftime("%d %b"), "scans": 98, "threats": 14, "blocked": 5},
-    ]
+    fraud_over_time = []
+    for offset in range(6, -1, -1):
+        day = today - timedelta(days=offset)
+        start = datetime(day.year, day.month, day.day)
+        end = start + timedelta(days=1)
+        s_cnt = (
+            db.query(func.count(RiskAssessment.id))
+            .filter(RiskAssessment.created_at >= start, RiskAssessment.created_at < end)
+            .scalar()
+            or 0
+        )
+        t_cnt = (
+            db.query(func.count(Transaction.id))
+            .filter(Transaction.timestamp >= start, Transaction.timestamp < end)
+            .scalar()
+            or 0
+        )
+        threat_cnt = (
+            db.query(func.count(RiskAssessment.id))
+            .filter(
+                RiskAssessment.created_at >= start,
+                RiskAssessment.created_at < end,
+                RiskAssessment.risk_score >= 70,
+            )
+            .scalar()
+            or 0
+        ) + (
+            db.query(func.count(Transaction.id))
+            .filter(
+                Transaction.timestamp >= start,
+                Transaction.timestamp < end,
+                Transaction.is_flagged.is_(True),
+            )
+            .scalar()
+            or 0
+        )
+        blocked_day = (
+            db.query(func.count(Transaction.id))
+            .filter(Transaction.timestamp >= start, Transaction.timestamp < end, Transaction.status == "BLOCKED")
+            .scalar()
+            or 0
+        )
+        fraud_over_time.append(
+            {"date": day.strftime("%d %b"), "scans": int(s_cnt + t_cnt), "threats": int(threat_cnt), "blocked": int(blocked_day)}
+        )
 
-    # Scam categories distribution
+    # Real scam categories
+    palette = ["#38BDF8", "#F97316", "#F59E0B", "#EF4444", "#818CF8", "#10B981"]
+    raw_cats = (
+        db.query(FraudReport.scam_type, func.count(FraudReport.id))
+        .group_by(FraudReport.scam_type)
+        .order_by(func.count(FraudReport.id).desc())
+        .limit(5)
+        .all()
+    )
+    if not raw_cats:
+        raw_cats = (
+            db.query(RiskAssessment.scan_type, func.count(RiskAssessment.id))
+            .group_by(RiskAssessment.scan_type)
+            .order_by(func.count(RiskAssessment.id).desc())
+            .limit(5)
+            .all()
+        )
+    cat_total = sum(int(c) for _, c in raw_cats) or 1
     scam_categories = [
-        {"name": "KYC Phishing", "value": 38, "color": "#EF4444"},
-        {"name": "Electricity Bill", "value": 22, "color": "#F97316"},
-        {"name": "Fake Refund", "value": 18, "color": "#F59E0B"},
-        {"name": "Police Impersonation", "value": 12, "color": "#8B5CF6"},
-        {"name": "Lottery / Work From Home", "value": 10, "color": "#3B82F6"},
+        {"name": name or "Other", "value": round((int(cnt) / cat_total) * 100, 1), "count": int(cnt), "color": palette[idx % len(palette)]}
+        for idx, (name, cnt) in enumerate(raw_cats)
     ]
 
-    # Risk distribution
+    # Real risk distribution (0-29 Low, 30-69 Suspicious, 70-100 High)
+    if scans_performed > 0:
+        low_cnt = db.query(func.count(RiskAssessment.id)).filter(RiskAssessment.risk_score < 30).scalar() or 0
+        susp_cnt = db.query(func.count(RiskAssessment.id)).filter(RiskAssessment.risk_score >= 30, RiskAssessment.risk_score < 70).scalar() or 0
+        high_cnt = db.query(func.count(RiskAssessment.id)).filter(RiskAssessment.risk_score >= 70).scalar() or 0
+    else:
+        low_cnt = db.query(func.count(Transaction.id)).filter(Transaction.risk_score < 30).scalar() or 0
+        susp_cnt = db.query(func.count(Transaction.id)).filter(Transaction.risk_score >= 30, Transaction.risk_score < 70).scalar() or 0
+        high_cnt = db.query(func.count(Transaction.id)).filter(Transaction.risk_score >= 70).scalar() or 0
+
     risk_distribution = [
-        {"level": "Low (0-29)", "count": 412, "color": "#10B981"},
-        {"level": "Suspicious (30-59)", "count": 79, "color": "#F59E0B"},
-        {"level": "High (60-79)", "count": 31, "color": "#F97316"},
-        {"level": "Critical (80-100)", "count": 16, "color": "#EF4444"}
+        {"level": "Low (0-29)", "count": int(low_cnt), "color": "#10B981"},
+        {"level": "Suspicious (30-69)", "count": int(susp_cnt), "color": "#F59E0B"},
+        {"level": "High (70-100)", "count": int(high_cnt), "color": "#EF4444"},
     ]
 
-    # Recent transaction anomaly feed
+    # Real recent transactions
+    recent_rows = db.query(Transaction).order_by(Transaction.timestamp.desc()).limit(6).all()
     recent_transactions = [
-        {"ref": "UPI-TXN-849201", "sender": "user@upishield.demo", "recipient": "rajesh123@upi", "amount": 25000.0, "time": "03:15 AM", "status": "FLAGGED", "risk_score": 91.0, "category": "CRITICAL"},
-        {"ref": "UPI-TXN-849202", "sender": "user@upishield.demo", "recipient": "swiggy@icici", "amount": 340.0, "time": "08:45 PM", "status": "COMPLETED", "risk_score": 5.0, "category": "LOW"},
-        {"ref": "UPI-TXN-849203", "sender": "user@upishield.demo", "recipient": "sbi.helpline.nodal@ybl", "amount": 10.0, "time": "11:20 AM", "status": "BLOCKED", "risk_score": 94.0, "category": "CRITICAL"},
-        {"ref": "UPI-TXN-849204", "sender": "user@upishield.demo", "recipient": "dmart.retail@hdfcbank", "amount": 1280.0, "time": "04:10 PM", "status": "COMPLETED", "risk_score": 8.0, "category": "LOW"},
-        {"ref": "UPI-TXN-849205", "sender": "user@upishield.demo", "recipient": "quick.refund.desk@ybl", "amount": 4850.0, "time": "02:40 PM", "status": "BLOCKED", "risk_score": 88.0, "category": "CRITICAL"},
+        {
+            "ref": t.transaction_ref,
+            "recipient": t.recipient_upi,
+            "amount": t.amount,
+            "time": t.timestamp.strftime("%d %b, %I:%M %p"),
+            "status": t.status,
+            "risk_score": round(float(t.risk_score), 1),
+            "category": t.risk_category,
+            "is_demo": bool(t.is_demo),
+        }
+        for t in recent_rows
     ]
+
+    avg_risk = float(db.query(func.avg(Transaction.risk_score)).scalar() or 12.0)
+    risk_level = "HIGH" if avg_risk >= 70 else ("SUSPICIOUS" if avg_risk >= 30 else "LOW")
 
     return {
         "status": "SECURED",
-        "risk_level": "LOW",
-        "system_risk_score": 14.5,
-        "protected_transactions": total_txns,
-        "threats_detected": threats_detected,
-        "blocked_suspicious": blocked_count,
-        "scans_performed": scans_performed,
-        "protected_volume_inr": 28400000.0,
+        "risk_level": risk_level,
+        "system_risk_score": round(avg_risk, 1),
+        "protected_transactions": int(total_txns),
+        "demo_transactions": int(demo_txns),
+        "threats_detected": int(threats_detected),
+        "blocked_suspicious": int(blocked_count),
+        "scans_performed": int(scans_performed),
+        "live_scans": int(live_scans),
+        "my_scans": int(my_scans),
+        "protected_volume_inr": round(protected_volume, 2),
         "charts": {
             "fraud_over_time": fraud_over_time,
             "scam_categories": scam_categories,
-            "risk_distribution": risk_distribution
+            "risk_distribution": risk_distribution,
         },
-        "recent_transactions": recent_transactions
+        "recent_transactions": recent_transactions,
+        "data_notice": "Database-backed metrics. Seeded sample transactions are labeled DEMO.",
     }
+
 
 @router.get("/alerts", response_model=List[AlertOut])
 def get_recent_alerts(db: Session = Depends(get_db)):
     alerts = db.query(Alert).order_by(Alert.created_at.desc()).limit(10).all()
-    if not alerts:
-        # Provide realistic initial alerts
-        now = datetime.utcnow()
-        return [
-            AlertOut(id=1, severity="CRITICAL", title="Fake KYC Phishing Surge", description="High frequency of SMS targeting SBI YONO users requesting ₹10 verification fee.", related_entity="sbi.helpline.nodal@ybl", timestamp=now - timedelta(minutes=14)),
-            AlertOut(id=2, severity="HIGH", title="Suspicious VPA Active in Electricity Scams", description="Identified fake BESCOM/MSEDCL officer demanding urgent UPI settlement under threat of power cutoff.", related_entity="electricity.bill.desk99@paytm", timestamp=now - timedelta(hours=1)),
-            AlertOut(id=3, severity="MEDIUM", title="Unknown Recipient Nocturnal Transaction Intercepted", description="₹45,000 transfer attempted at 03:15 AM flagged for stepping-up biometric verification.", related_entity="rajesh123@upi", timestamp=now - timedelta(hours=3)),
-            AlertOut(id=4, severity="LOW", title="Legitimate Merchant Whitelist Updated", description="Added verified status for 14 leading retail merchant payment gateways.", related_entity="NPCI-Gateway", timestamp=now - timedelta(hours=8))
-        ]
-    return alerts
+    return [AlertOut.model_validate(a) for a in alerts]
+
 
 @router.get("/scams")
 def get_scam_categories():
     return [
-        {"id": "kyc", "title": "KYC Phishing", "severity": "CRITICAL", "description": "Messages claiming bank account closure unless KYC is completed with immediate token payment."},
+        {"id": "kyc", "title": "KYC Phishing", "severity": "HIGH", "description": "Messages claiming bank account closure unless KYC is completed with an immediate token payment."},
         {"id": "refund", "title": "Fake Refund / Cashback", "severity": "HIGH", "description": "Lures user with reward/cashback link prompting to enter UPI PIN to receive money."},
         {"id": "electricity", "title": "Electricity Bill Threat", "severity": "HIGH", "description": "Threatens immediate power disconnect at 9:30 PM unless a contact person is paid via UPI."},
-        {"id": "support", "title": "Fake Customer Care / AnyDesk", "severity": "CRITICAL", "description": "Fraudsters impersonating bank/GPay support asking to install remote control apps."},
-        {"id": "investment", "title": "Telegram / Part-Time Job", "severity": "HIGH", "description": "Promises high daily earnings for rating videos or crypto bots after paying initial deposit."},
-        {"id": "police", "title": "Police / Legal Impersonation", "severity": "CRITICAL", "description": "Fake arrest warrants or illegal parcel claims demanding bail transfer to avoid detention."},
-        {"id": "qr", "title": "Malicious QR Code", "severity": "HIGH", "description": "Deceptive QR codes programmed to request debit transfers instead of receiving money."}
+        {"id": "support", "title": "Fake Customer Care / Remote Access", "severity": "HIGH", "description": "Fraudsters impersonating bank/GPay support asking to install remote control apps."},
+        {"id": "investment", "title": "Telegram / Part-Time Job", "severity": "SUSPICIOUS", "description": "Promises high daily earnings for rating videos or tasks after paying an initial deposit."},
+        {"id": "police", "title": "Police / Legal Impersonation", "severity": "HIGH", "description": "Fake arrest warrants or illegal parcel claims demanding transfer to avoid detention."},
+        {"id": "qr", "title": "Malicious QR Code", "severity": "HIGH", "description": "Deceptive QR codes programmed to initiate debit transfers instead of receiving money."},
     ]

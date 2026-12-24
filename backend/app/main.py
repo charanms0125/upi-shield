@@ -1,107 +1,150 @@
 import os
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.api import (
+    admin,
+    analytics,
+    analyze,
+    assistant,
+    auth,
+    dashboard,
+    history,
+    network,
+    notifications,
+    reports,
+)
 from app.core.config import settings
-from app.database.session import engine, Base, SessionLocal
+from app.database.migrations import run_schema_upgrades
 from app.database.mongodb import mongo_manager
-from app.api import auth, analyze, dashboard, network, reports, admin
-from scripts.seed_database import seed_database
+from app.database.session import Base, SessionLocal, engine
 from app.ml.train_models import ARTIFACTS_DIR, train_all
+from scripts.seed_database import seed_database
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Ensure tables exist and seed demo data
-    print("[UPI SHIELD] Starting service... initializing database...")
+    print("[UPI SHIELD] Starting service — running database setup & migrations...")
     Base.metadata.create_all(bind=engine)
-    
-    # Check if ML model artifacts exist, otherwise train them
+    run_schema_upgrades(engine)
+    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+
     msg_model = os.path.join(ARTIFACTS_DIR, "message_classifier.joblib")
     if not os.path.exists(msg_model):
-        print("[UPI SHIELD] Training ML models for message classification & anomaly detection...")
+        print("[UPI SHIELD] ML artifacts missing — training models...")
         try:
             train_all()
-        except Exception as e:
-            print(f"[UPI SHIELD] ML training error: {e}")
+        except Exception as exc:
+            print(f"[UPI SHIELD] ML training error (rule-based fallback active): {type(exc).__name__}")
 
-    # Seed demo data
     try:
         seed_database()
-    except Exception as e:
-        print(f"[UPI SHIELD] Database auto-seed note: {e}")
+    except Exception as exc:
+        print(f"[UPI SHIELD] Auto-seed note: {type(exc).__name__}")
 
-    # Connect to MongoDB and synchronize collections
     try:
         if mongo_manager.connect():
             with SessionLocal() as session:
                 mongo_manager.sync_from_sqlite(session)
-    except Exception as e:
-        print(f"[UPI SHIELD] MongoDB initialization note: {e}")
+    except Exception as exc:
+        print(f"[UPI SHIELD] MongoDB note: {type(exc).__name__}")
 
     yield
-    print("[UPI SHIELD] Shutting down service.")
     mongo_manager.close()
 
+
 app = FastAPI(
-    title="🛡️ UPI SHIELD API",
-    description="""
-AI-Powered UPI Scam Detection, Prevention & Fraud Intelligence Platform.
-Engineered to detect multilingual social engineering, malicious URLs, deceptive QR codes,
-suspicious UPI VPAs, and transactional anomalies before payment execution.
-    """,
-    version="1.0.0",
-    lifespan=lifespan
+    title="UPI SHIELD API",
+    description=(
+        "AI-powered UPI fraud detection, phishing analysis, QR inspection, screenshot analysis, "
+        "multilingual security assistance, and fraud analytics platform. "
+        "Educational portfolio application — not connected to live banking or NPCI rails."
+    ),
+    version=settings.PROJECT_VERSION,
+    lifespan=lifespan,
+    docs_url="/docs" if not settings.is_production else None,
+    redoc_url="/redoc" if not settings.is_production else None,
 )
 
-# CORS
+
+# Security response headers middleware
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=()"
+    response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/auth") else response.headers.get("Cache-Control", "no-cache")
+    if settings.is_production:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return response
+
+
+# Global unhandled exception handler (never leak tracebacks to clients)
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    print(f"[Unhandled Error] {request.method} {request.url.path}: {type(exc).__name__}")
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An internal server error occurred. Please try again later."},
+    )
+
+
+# Explicit CORS (no wildcard "*" combined with credentials)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
 )
 
-# Register routers
+# Register API routers
 app.include_router(auth.router, prefix=settings.API_V1_STR)
 app.include_router(analyze.router, prefix=settings.API_V1_STR)
+app.include_router(assistant.router, prefix=settings.API_V1_STR)
+app.include_router(history.router, prefix=settings.API_V1_STR)
+app.include_router(analytics.router, prefix=settings.API_V1_STR)
 app.include_router(dashboard.router, prefix=settings.API_V1_STR)
 app.include_router(network.router, prefix=settings.API_V1_STR)
 app.include_router(reports.router, prefix=settings.API_V1_STR)
+app.include_router(notifications.router, prefix=settings.API_V1_STR)
 app.include_router(admin.router, prefix=settings.API_V1_STR)
+
 
 @app.get("/api/health", tags=["Health"])
 def health_check():
-    mongo_stats = mongo_manager.get_stats()
     return {
         "status": "healthy",
         "service": "UPI SHIELD Backend",
-        "version": "1.0.0",
-        "mode": "DEMO / SYNTHETIC ENVIRONMENT",
+        "version": settings.PROJECT_VERSION,
+        "environment": settings.APP_ENV,
         "database": {
-            "engine": "MongoDB (Primary) + SQLite (Cache)" if mongo_manager.is_connected else "SQLite",
-            "mongodb": mongo_stats
+            "primary": "SQLite / PostgreSQL (SQLAlchemy)",
+            "mongodb_status": mongo_manager.get_stats().get("status", "disconnected"),
         },
         "active_modules": [
-            "MongoDB Database Cluster / Local Engine",
             "NLP Multilingual Scam Detector",
-            "URL Phishing Heuristics",
+            "URL Phishing Static Analyzer (SSRF-safe)",
             "UPI VPA Risk Engine",
             "QR Payload Parser",
             "Isolation Forest Anomaly Model",
+            "Screenshot OCR Text Analyzer",
+            "AI Security Assistant (en/hi/kn)",
             "NetworkX Fraud Graph Engine",
-            "1930 Cyber Helpline Guidance"
-        ]
+            "1930 Emergency Guidance",
+        ],
     }
+
 
 @app.get("/", tags=["Root"])
 def root():
     return {
-        "message": "Welcome to 🛡️ UPI SHIELD API. Access interactive documentation at /docs",
-        "documentation": "/docs"
+        "message": "UPI SHIELD API v2.0 is running.",
+        "health": "/api/health",
+        "documentation": "/docs" if not settings.is_production else "disabled_in_production",
     }
-
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)

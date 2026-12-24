@@ -176,7 +176,32 @@ NORMAL_MESSAGES = [
     "Dear customer, thank you for shopping at D-Mart. Your bill amount is Rs 1,480. Points earned: 28.",
     "Uber Trip Receipt: Total ₹340.00 charged to your UPI account for trip to Indiranagar.",
     "Zomato delivery partner Mohan is on the way with your order. Track on app.",
-    "Netflix: Your monthly subscription of ₹649 was successfully auto-debited from your registered account."
+    "Netflix: Your monthly subscription of ₹649 was successfully auto-debited from your registered account.",
+    # Hard negatives: legitimate banking/security messages sharing words with scams (prevents trivial 1.0 accuracy)
+    "SBI Security Alert: Never share your OTP, UPI PIN, or password with anyone. Banks never call to verify KYC via links. Visit https://onlinesbi.sbi for details.",
+    "HDFC Bank Reminder: Please update your periodic KYC by visiting your nearest branch or logging into the official netbanking portal. Ignore if already updated.",
+    "Amazon India: Your refund of Rs. 899.00 for cancelled order has been credited automatically to your original payment source. No PIN or action needed.",
+    "PhonePe Cashback: Congratulations! You earned ₹25 scratch card cashback. It has been credited to your wallet automatically.",
+    "BESCOM Official Notice: Bill #44219 of Rs 1,140 due in 7 days. Kindly verify and pay only inside official BESCOM portal or authorized UPI apps.",
+    "Urgent reminder from HR: Please verify your bank details for payroll inside the internal office portal today before 5 PM.",
+    "Dear customer, your debit card annual fee of Rs 200 will be debited today. Contact official helpline printed behind your card for queries.",
+    "Hi, can you please pay Rs 450 for yesterday's movie tickets on GPay whenever you are free? No rush!",
+    "Flight booking update: Your ticket refund of Rs 3,200 is under process and will reflect in 5-7 business days. No action required from your side.",
+    "Kotak Bank: Suspicious login blocked on your account. If this was not you, call the official number on the back of your card immediately. Never share OTP.",
+    "प्रिय ग्राहक, आपका SBI खाता 4821 में ₹1,500 जमा हुए हैं। किसी के साथ भी अपना OTP या UPI PIN साझा न करें।",
+    "ಆತ್ಮೀಯ ಗ್ರಾಹಕರೇ, ನಿಮ್ಮ ಖಾತೆಗೆ ₹2,400 ಜಮೆಯಾಗಿದೆ. ದಯವಿಟ್ಟು OTP ಅಥವಾ UPI PIN ಅನ್ನು ಯಾರೊಂದಿಗೂ ಹಂಚಿಕೊಳ್ಳಬೇಡಿ.",
+]
+
+# Subtle/borderline scam phrasings (code-mixed & polite lures without obvious markers)
+SUBTLE_SCAM_MESSAGES = [
+    ("en", "INVESTMENT_LOTTERY", "Hi friend, I started doing small online hotel review tasks on Telegram and made 4k yesterday. Join with Rs 500 refundable deposit to activate payouts."),
+    ("en", "FAKE_REFUND", "Hello sir, I accidentally sent you Rs 3,000 extra on Google Pay. Please scan the code I shared on WhatsApp to return the difference right now."),
+    ("en", "KYC_PHISHING", "Your wallet access needs routine re-validation before midnight. Use the short link bit.ly/kyc-desk to confirm account ownership."),
+    ("en", "FAKE_CUSTOMER_CARE", "Support team update: we will assist your stuck merchant payout. Install QuickSupport on your phone so our executive can guide you."),
+    ("hi", "KYC_PHISHING", "Bhai aapka account KYC pending dikha raha hai, jaldi se link pe click karke verify kar lo warna UPI band ho jayega."),
+    ("kn", "FAKE_REFUND", "Sir nimma failed payment Rs 2500 refund ready ide, WhatsApp link open maadi UPI PIN enter maadi receive maadkobahudu."),
+    ("en", "ELECTRICITY_BILL", "Friendly reminder from billing desk: your unit shows pending balance update from last cycle. Kindly settle today with officer on WhatsApp to avoid disruption."),
+    ("en", "POLICE_LEGAL", "Courier desk alert: customs flagged a parcel registered under your ID. Stay on video call with our verification officer to clear your record."),
 ]
 
 BANKS = ["SBI", "HDFC Bank", "ICICI Bank", "Axis Bank", "Punjab National Bank", "Kotak Mahindra Bank", "Bank of Baroda"]
@@ -202,76 +227,133 @@ SUSPICIOUS_UPIS = [
 ]
 PHONES = ["+91 9876543210", "+91 8765432109", "+91 7654321098", "+91 9123456780"]
 
-def generate_synthetic_messages(count: int = 600) -> List[Dict[str, Any]]:
-    """Generates synthetic message dataset with ground truth labels."""
+def _augment_message(msg: str, rng: random.Random) -> str:
+    """Apply light realistic noise (random amounts, casing, spacing, emojis) to prevent template memorization."""
+    amt = rng.choice(["499", "850", "1,250", "2,999", "4,850", "9,500", "15,000"])
+    msg = msg.replace("4,850", amt).replace("₹10", f"₹{rng.choice([1, 5, 10, 49, 99])}")
+    if rng.random() < 0.25:
+        msg = msg.replace(".", " ").strip()
+    if rng.random() < 0.2:
+        msg = msg.lower()
+    if rng.random() < 0.15:
+        msg = f"FWD: {msg}"
+    return msg
+
+
+def generate_synthetic_messages(count: int = 1200, seed: int = 42) -> List[Dict[str, Any]]:
+    """Generates synthetic message dataset with template_id group keys for leakage-free GroupShuffleSplit."""
+    rng = random.Random(seed)
     dataset = []
-    
-    # 1. Generate scam messages
+
     scam_count = count // 2
     for _ in range(scam_count):
-        category = random.choice(list(SCAM_TEMPLATES.keys()))
-        lang = random.choice(list(SCAM_TEMPLATES[category].keys()))
-        template = random.choice(SCAM_TEMPLATES[category][lang])
-        
-        msg = template.format(
-            bank=random.choice(BANKS),
-            url=random.choice(SUSPICIOUS_DOMAINS),
-            upi=random.choice(SUSPICIOUS_UPIS),
-            phone=random.choice(PHONES)
-        )
-        
+        if rng.random() < 0.25:
+            idx = rng.randrange(len(SUBTLE_SCAM_MESSAGES))
+            lang, category, base_msg = SUBTLE_SCAM_MESSAGES[idx]
+            template_id = f"SUBTLE_{category}_{idx}"
+            msg = _augment_message(base_msg, rng)
+        else:
+            category = rng.choice(list(SCAM_TEMPLATES.keys()))
+            lang = rng.choice(list(SCAM_TEMPLATES[category].keys()))
+            t_idx = rng.randrange(len(SCAM_TEMPLATES[category][lang]))
+            template = SCAM_TEMPLATES[category][lang][t_idx]
+            template_id = f"SCAM_{category}_{lang}_{t_idx}"
+            msg = template.format(
+                bank=rng.choice(BANKS),
+                url=rng.choice(SUSPICIOUS_DOMAINS),
+                upi=rng.choice(SUSPICIOUS_UPIS),
+                phone=rng.choice(PHONES),
+            )
+            msg = _augment_message(msg, rng)
+
         dataset.append({
             "message": msg,
             "language": lang,
             "scam_type": category,
             "is_scam": 1,
-            "contains_url": int("http" in msg),
+            "template_id": template_id,
+            "contains_url": int("http" in msg or "bit.ly" in msg),
             "contains_payment_request": int("pay" in msg.lower() or "शुल्क" in msg or "ಪಾವತಿಸಿ" in msg or "చెల్లించండి" in msg or "செலுத்தவும்" in msg or "पाठवून" in msg or "₹" in msg or "rs." in msg.lower()),
             "contains_urgency": int("immediately" in msg.lower() or "today" in msg.lower() or "urgent" in msg.lower() or "तुरंत" in msg or "ತಕ್ಷಣ" in msg or "వెంటనే" in msg or "உடனே" in msg or "तातडीने" in msg),
             "contains_credential_request": int("pin" in msg.lower() or "otp" in msg.lower() or "पिन" in msg or "password" in msg.lower()),
-            "contains_impersonation": int("sbi" in msg.lower() or "bank" in msg.lower() or "police" in msg.lower() or "bescom" in msg.lower() or "cbi" in msg.lower())
+            "contains_impersonation": int("sbi" in msg.lower() or "bank" in msg.lower() or "police" in msg.lower() or "bescom" in msg.lower() or "cbi" in msg.lower()),
         })
-        
-    # 2. Generate normal messages
+
     normal_count = count - scam_count
-    for i in range(normal_count):
-        template = random.choice(NORMAL_MESSAGES)
-        # Small variations
-        msg = template.replace("INR 1,500.00", f"INR {random.randint(50, 2500)}.00").replace("4821", str(random.randint(1000, 9999)))
+    for _ in range(normal_count):
+        n_idx = rng.randrange(len(NORMAL_MESSAGES))
+        template = NORMAL_MESSAGES[n_idx]
+        msg = (
+            template.replace("INR 1,500.00", f"INR {rng.randint(50, 12500)}.00")
+            .replace("4821", str(rng.randint(1000, 9999)))
+            .replace("489123", str(rng.randint(100000, 999999)))
+        )
+        msg = _augment_message(msg, rng)
         dataset.append({
             "message": msg,
             "language": "en",
             "scam_type": "LEGITIMATE_TRANSACTION",
             "is_scam": 0,
-            "contains_url": 0,
-            "contains_payment_request": 0,
-            "contains_urgency": 0,
-            "contains_credential_request": 0,
-            "contains_impersonation": 0
+            "template_id": f"LEGIT_{n_idx}",
+            "contains_url": int("http" in msg or ".gov.in" in msg or ".sbi" in msg),
+            "contains_payment_request": int("pay " in msg.lower()),
+            "contains_urgency": int("immediately" in msg.lower() or "today" in msg.lower()),
+            "contains_credential_request": int("otp" in msg.lower() or "pin" in msg.lower()),
+            "contains_impersonation": 0,
         })
-        
-    random.shuffle(dataset)
+
+    ambiguous_pairs = [
+        ("Please check payment status and call back.", 0),
+        ("Please check payment status and call back urgently.", 1),
+        ("Your account verification is pending.", 0),
+        ("Your account verification is pending, update now.", 1),
+        ("Refund initiated for your recent order.", 0),
+        ("Refund initiated, approve collect request to get money.", 1),
+        ("Sent Rs 500, confirm if received.", 0),
+        ("Sent Rs 500 extra by mistake, return on UPI link.", 1),
+    ]
+    for _ in range(max(1, count // 25)):
+        a_idx = rng.randrange(len(ambiguous_pairs))
+        txt, lbl = ambiguous_pairs[a_idx]
+        dataset.append({
+            "message": _augment_message(txt, rng),
+            "language": "en",
+            "scam_type": "AMBIGUOUS_SCAM" if lbl else "LEGITIMATE_TRANSACTION",
+            "is_scam": lbl,
+            "template_id": f"AMBIG_{a_idx}",
+            "contains_url": 0,
+            "contains_payment_request": int("rs " in txt.lower()),
+            "contains_urgency": int("urgently" in txt.lower() or "now" in txt.lower()),
+            "contains_credential_request": 0,
+            "contains_impersonation": 0,
+        })
+
+    rng.shuffle(dataset)
     return dataset
 
-def generate_synthetic_transactions(count: int = 5000) -> List[Dict[str, Any]]:
-    """Generates synthetic transaction logs for Isolation Forest anomaly detection."""
+def generate_synthetic_transactions(count: int = 5000, seed: int = 42) -> List[Dict[str, Any]]:
+    """Generates synthetic transaction logs with realistic overlapping edge cases for anomaly detection."""
+    rng = random.Random(seed)
     data = []
-    
-    # 90% normal transactions
+
     normal_count = int(count * 0.90)
-    for i in range(normal_count):
-        # Normal profile: avg Rs 450, daytime 8am to 10pm, known recipient, local location
-        amount = float(random.choice([
-            random.randint(30, 800),
-            random.randint(100, 1500),
-            random.randint(500, 3000)
-        ]))
-        hour = random.choice([random.randint(8, 22), random.randint(9, 21), random.randint(10, 20)])
-        is_new = 0 if random.random() > 0.15 else 1
-        location_change = 0 if random.random() > 0.08 else 1
-        device_change = 0 if random.random() > 0.05 else 1
-        freq = random.randint(1, 5)
-        
+    for _ in range(normal_count):
+        # Include ~6% legitimate high-value or late-night transactions (rent, flights, hospital)
+        if rng.random() < 0.06:
+            amount = float(rng.randint(8000, 38000))
+            hour = rng.choice([22, 23, 0, 1, 7, 14, 18])
+            is_new = 0 if rng.random() > 0.35 else 1
+            location_change = 0 if rng.random() > 0.25 else 1
+            device_change = 0 if rng.random() > 0.12 else 1
+            freq = rng.randint(1, 7)
+        else:
+            amount = float(rng.choice([rng.randint(30, 800), rng.randint(100, 1800), rng.randint(500, 4500)]))
+            hour = rng.choice([rng.randint(8, 22), rng.randint(9, 21), rng.randint(10, 20)])
+            is_new = 0 if rng.random() > 0.18 else 1
+            location_change = 0 if rng.random() > 0.10 else 1
+            device_change = 0 if rng.random() > 0.06 else 1
+            freq = rng.randint(1, 5)
+
         data.append({
             "amount": amount,
             "hour": hour,
@@ -279,20 +361,24 @@ def generate_synthetic_transactions(count: int = 5000) -> List[Dict[str, Any]]:
             "location_change": location_change,
             "device_change": device_change,
             "frequency_today": freq,
-            "is_anomaly": 0
+            "is_anomaly": 0,
         })
-        
-    # 10% anomalous transactions
+
     anomaly_count = count - normal_count
-    for i in range(anomaly_count):
-        # Anomalous: High amount (Rs 20,000 - 95,000), odd hours (1 AM - 4 AM), new recipient, location change
-        amount = float(random.randint(25000, 95000))
-        hour = random.choice([1, 2, 3, 4, 5, 23])
-        is_new = 1
-        location_change = 1 if random.random() > 0.3 else 0
-        device_change = 1 if random.random() > 0.4 else 0
-        freq = random.randint(6, 20)
-        
+    for _ in range(anomaly_count):
+        # Include both big nocturnal drains AND smaller probing scams (Re.1/Rs.10/Rs.4999)
+        if rng.random() < 0.18:
+            amount = float(rng.choice([1.0, 10.0, 99.0, rng.randint(1500, 9500)]))
+            hour = rng.choice([1, 2, 3, 4, 11, 15, 21, 23])
+            freq = rng.randint(4, 14)
+        else:
+            amount = float(rng.randint(18000, 95000))
+            hour = rng.choice([0, 1, 2, 3, 4, 5, 23])
+            freq = rng.randint(5, 20)
+        is_new = 1 if rng.random() > 0.08 else 0
+        location_change = 1 if rng.random() > 0.30 else 0
+        device_change = 1 if rng.random() > 0.35 else 0
+
         data.append({
             "amount": amount,
             "hour": hour,
@@ -300,10 +386,10 @@ def generate_synthetic_transactions(count: int = 5000) -> List[Dict[str, Any]]:
             "location_change": location_change,
             "device_change": device_change,
             "frequency_today": freq,
-            "is_anomaly": 1
+            "is_anomaly": 1,
         })
-        
-    random.shuffle(data)
+
+    rng.shuffle(data)
     return data
 
 def generate_fraud_graph_data() -> Dict[str, Any]:

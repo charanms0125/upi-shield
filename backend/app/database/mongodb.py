@@ -5,6 +5,7 @@ import pymongo
 from pymongo import MongoClient
 from pymongo.database import Database
 from app.core.config import settings
+from app.core.masking import mask_connection_url
 
 class MongoDBManager:
     def __init__(self):
@@ -68,7 +69,7 @@ class MongoDBManager:
         if not self.is_connected or self.db is None:
             return {
                 "status": "disconnected",
-                "url": settings.MONGODB_URL,
+                "url": mask_connection_url(settings.MONGODB_URL),
                 "database": settings.MONGODB_DB_NAME,
                 "collections": {}
             }
@@ -83,7 +84,7 @@ class MongoDBManager:
 
         return {
             "status": "connected",
-            "url": settings.MONGODB_URL,
+            "url": mask_connection_url(settings.MONGODB_URL),
             "database": settings.MONGODB_DB_NAME,
             "collections": counts,
             "total_documents": sum(counts.values())

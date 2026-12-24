@@ -1,289 +1,284 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Shield, ShieldCheck, AlertTriangle, ArrowRight, Activity, Network,
-  Lock, Eye, PhoneCall, CheckCircle2, ChevronRight, Zap, Sparkles
+  AlertCircle,
+  ArrowRight,
+  Bot,
+  Eye,
+  Image as ImageIcon,
+  Lock,
+  Network,
+  PhoneCall,
+  QrCode,
+  Shield,
+  ShieldCheck,
+  Sparkles,
+  Zap,
 } from 'lucide-react';
-import { analysisApi } from '../services/api';
+import { analysisApi, getApiErrorMessage } from '../services/api';
 import { RiskMeter } from '../components/RiskMeter';
 
 export const LandingPage: React.FC = () => {
   const [quickInput, setQuickInput] = useState('');
   const [quickLoading, setQuickLoading] = useState(false);
   const [quickResult, setQuickResult] = useState<any>(null);
+  const [quickError, setQuickError] = useState('');
 
   const handleQuickScan = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickInput.trim()) return;
+    const val = quickInput.trim();
+    if (!val) return;
     setQuickLoading(true);
+    setQuickError('');
+    setQuickResult(null);
     try {
-      if (quickInput.includes('@') && !quickInput.includes('http')) {
-        const res = await analysisApi.analyzeUPI(quickInput.trim());
+      if (val.toLowerCase().startsWith('upi://pay')) {
+        const res = await analysisApi.analyzeQR(val);
+        setQuickResult({ type: 'QR', ...res });
+      } else if (val.includes('@') && !val.includes('http') && !val.includes(' ')) {
+        const res = await analysisApi.analyzeUPI(val);
         setQuickResult({ type: 'UPI', ...res });
-      } else if (quickInput.includes('http') || quickInput.includes('.com') || quickInput.includes('.xyz') || quickInput.includes('.top')) {
-        const res = await analysisApi.analyzeURL(quickInput.trim());
+      } else if (/^(https?:\/\/)?[a-z0-9-]+\.[a-z]{2,}(\/|\?|$)/i.test(val) && !val.includes(' ')) {
+        const res = await analysisApi.analyzeURL(val);
         setQuickResult({ type: 'URL', ...res });
       } else {
-        const res = await analysisApi.analyzeMessage(quickInput.trim());
+        const res = await analysisApi.analyzeMessage(val);
         setQuickResult({ type: 'MESSAGE', ...res });
       }
-    } catch (e) {
-      // fallback mock result
-      setQuickResult({
-        type: 'MESSAGE',
-        risk_score: 92,
-        category: 'CRITICAL',
-        confidence: 0.94,
-        recommendation: 'Potential high-risk phishing communication detected.',
-        indicators: ['Urgency language', 'Payment demand']
-      });
+    } catch (err) {
+      setQuickError(getApiErrorMessage(err));
     } finally {
       setQuickLoading(false);
     }
   };
 
+  const features = [
+    {
+      icon: Sparkles,
+      title: 'Hybrid ML Fraud Engine',
+      desc: 'Word + char TF-IDF Logistic Regression (6 languages) & Isolation Forest anomaly model with leakage-free evaluation metrics.',
+      to: '/scanner',
+    },
+    {
+      icon: QrCode,
+      title: 'UPI QR Image Decoder',
+      desc: 'Upload real QR images or paste URIs to inspect pa, pn, am, and tn parameters before deciding whether to pay.',
+      to: '/scan-qr',
+    },
+    {
+      icon: Eye,
+      title: 'SSRF-Safe URL Checker',
+      desc: 'Static analysis for lookalike domains, shorteners, punycode, suspicious TLDs, and query lures without visiting the link.',
+      to: '/check-url',
+    },
+    {
+      icon: ImageIcon,
+      title: 'Screenshot OCR Analyzer',
+      desc: 'Extract text from payment, SMS, or WhatsApp screenshots, review/edit the OCR output, and flag scam patterns.',
+      to: '/screenshot-analyzer',
+    },
+    {
+      icon: Bot,
+      title: 'Multilingual AI Assistant',
+      desc: 'Backend-secured assistant in English, Kannada, and Hindi with strict PIN/OTP safety guardrails.',
+      to: '/assistant',
+    },
+    {
+      icon: Network,
+      title: 'Fraud Graph & 1930 Flow',
+      desc: 'Explore synthetic money-mule clusters via NetworkX and generate structured 1930 incident briefs with duplicate detection.',
+      to: '/fraud-network',
+    },
+  ];
+
   return (
-    <div className="space-y-24 pb-16">
-      {/* HERO SECTION */}
-      <section className="relative pt-12 pb-8 overflow-hidden">
-        {/* Ambient Glows */}
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[350px] bg-cyan-500/10 blur-[120px] rounded-full pointer-events-none" />
-        <div className="absolute top-1/3 right-1/4 w-[400px] h-[250px] bg-blue-600/10 blur-[100px] rounded-full pointer-events-none" />
-
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative text-center space-y-8">
-          {/* Badge */}
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-semibold tracking-wide shadow-sm animate-fade-in">
-            <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-            <span>AI-POWERED DIGITAL PAYMENT FRAUD INTELLIGENCE</span>
-          </div>
-
-          {/* Heading */}
-          <div className="space-y-4 max-w-4xl mx-auto">
-            <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-white leading-tight">
-              Detect. Prevent. <span className="bg-gradient-to-r from-cyan-400 via-sky-300 to-indigo-400 bg-clip-text text-transparent">Protect.</span>
-            </h1>
-            <p className="text-lg sm:text-xl text-slate-300 font-normal max-w-2xl mx-auto leading-relaxed">
-              AI-powered defense safeguarding Indian users from sophisticated UPI phishing, deceptive QR codes, payment spoofing, and transactional anomalies.
-            </p>
-          </div>
-
-          {/* CTAs */}
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-2">
-            <Link
-              to="/dashboard"
-              className="cyber-button-primary px-8 py-3.5 text-sm font-bold w-full sm:w-auto shadow-xl shadow-cyan-500/20"
-            >
-              <span>Protect My Transactions</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-            <Link
-              to="/simulator"
-              className="cyber-button-secondary px-8 py-3.5 text-sm font-semibold w-full sm:w-auto hover:border-cyan-500/40"
-            >
-              <span>Try Scam Simulator</span>
-              <ChevronRight className="w-4 h-4" />
-            </Link>
-          </div>
-
-          {/* Quick Scanner Card */}
-          <div className="max-w-2xl mx-auto pt-8">
-            <div className="cyber-card p-4 sm:p-6 shadow-2xl border-cyan-500/20 text-left">
-              <div className="flex items-center justify-between mb-3 text-xs">
-                <span className="font-semibold text-slate-200 flex items-center gap-1.5">
-                  <Zap className="w-4 h-4 text-cyan-400" />
-                  Quick Intelligence Scanner
-                </span>
-                <span className="text-slate-400 text-[11px]">Supports Messages, URLs, & UPI IDs</span>
-              </div>
-              <form onSubmit={handleQuickScan} className="flex flex-col sm:flex-row gap-2.5">
-                <input
-                  type="text"
-                  value={quickInput}
-                  onChange={(e) => setQuickInput(e.target.value)}
-                  placeholder="Paste SMS, suspicious URL (e.g. sbi-kyc.top), or UPI ID..."
-                  className="flex-1 bg-slate-900/90 border border-slate-700 rounded-xl px-4 py-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 font-mono"
-                />
-                <button
-                  type="submit"
-                  disabled={quickLoading}
-                  className="cyber-button-primary px-6 py-3 text-xs font-bold shrink-0"
-                >
-                  {quickLoading ? 'Scanning...' : 'Scan Now'}
-                </button>
-              </form>
-
-              {/* Sample Quick Links */}
-              <div className="mt-3 flex items-center gap-2 text-[11px] text-slate-400 overflow-x-auto pb-1">
-                <span>Try sample:</span>
-                <button
-                  type="button"
-                  onClick={() => setQuickInput('Dear customer, your SBI account will be blocked today due to pending KYC. Pay Rs.10 to sbi.helpline.nodal@ybl to verify.')}
-                  className="text-cyan-400 hover:underline shrink-0"
-                >
-                  KYC Threat SMS
-                </button>
-                <span>•</span>
-                <button
-                  type="button"
-                  onClick={() => setQuickInput('sbi.helpline.nodal@ybl')}
-                  className="text-cyan-400 hover:underline shrink-0 font-mono"
-                >
-                  Suspicious VPA
-                </button>
-                <span>•</span>
-                <button
-                  type="button"
-                  onClick={() => setQuickInput('http://free-cashback-gpay.online/claim')}
-                  className="text-cyan-400 hover:underline shrink-0 font-mono"
-                >
-                  Phishing Link
-                </button>
-              </div>
-
-              {/* Quick Result Preview */}
-              {quickResult && (
-                <div className="mt-4 p-4 rounded-xl bg-slate-900/90 border border-slate-800 animate-fade-in flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div className="flex items-center gap-4">
-                    <RiskMeter score={quickResult.risk_score} category={quickResult.category} size="sm" showLabel={false} />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-white text-sm">{quickResult.category} RISK DETECTED</span>
-                        <span className="text-xs font-mono text-cyan-400 font-semibold">{quickResult.risk_score}/100</span>
-                      </div>
-                      <p className="text-xs text-slate-300 mt-0.5 line-clamp-1">
-                        {quickResult.recommendation}
-                      </p>
-                    </div>
-                  </div>
-                  <Link
-                    to={quickResult.type === 'UPI' ? '/check-upi' : (quickResult.type === 'URL' ? '/check-url' : '/analyze-message')}
-                    className="cyber-button-secondary text-xs px-4 py-2 shrink-0 w-full sm:w-auto"
-                  >
-                    <span>Full XAI Analysis</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
-                </div>
-              )}
+    <div className="min-h-screen bg-[#050B18] text-slate-100">
+      {/* Compact Public Topbar */}
+      <header className="sticky top-0 z-30 h-16 bg-[#050B18]/85 backdrop-blur-md border-b border-[#1B3158]/60">
+        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between">
+          <Link to="/" className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-sky-400 flex items-center justify-center shadow-lg shadow-blue-600/30">
+              <Shield className="w-5 h-5 text-white" />
             </div>
+            <span className="font-extrabold text-white tracking-tight">UPI SHIELD</span>
+          </Link>
+          <div className="flex items-center gap-2.5">
+            <Link to="/overview" className="cyber-button-secondary px-3.5 py-2 text-xs">
+              Launch Console
+            </Link>
+            <Link to="/login" className="cyber-button-primary px-4 py-2 text-xs">
+              Sign In
+            </Link>
           </div>
         </div>
-      </section>
+      </header>
 
-      {/* 4 CORE VALUE PILLARS */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center space-y-3 mb-12">
-          <h2 className="text-xs font-bold uppercase tracking-widest text-cyan-400 font-mono">
-            MULTI-SIGNAL FRAUD DEFENSE
-          </h2>
-          <p className="text-2xl sm:text-3xl font-extrabold text-white">
-            Comprehensive Security Across Every Payment Vector
+      {/* Hero */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-12 text-center space-y-8 relative">
+        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-600/15 border border-sky-400/30 text-sky-300 text-xs font-medium">
+          <ShieldCheck className="w-3.5 h-3.5" />
+          <span>AI-Powered UPI Fraud Detection & Financial Cybersecurity Platform</span>
+        </div>
+
+        <div className="max-w-4xl mx-auto space-y-4">
+          <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight leading-tight text-white">
+            Verify Before You Pay.{' '}
+            <span className="bg-gradient-to-r from-blue-400 via-sky-300 to-cyan-300 bg-clip-text text-transparent">
+              Stop UPI Scams Early.
+            </span>
+          </h1>
+          <p className="text-sm sm:text-lg text-slate-300 max-w-2xl mx-auto leading-relaxed">
+            Full-stack cybersecurity platform combining explainable machine learning, QR inspection, static phishing detection,
+            screenshot OCR analysis, real-time analytics, and a multilingual security assistant.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {/* Pillar 1 */}
-          <div className="cyber-card p-6 space-y-4 hover:border-cyan-500/40 transition-all group">
-            <div className="w-12 h-12 rounded-xl bg-cyan-500/10 text-cyan-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Activity className="w-6 h-6" />
-            </div>
-            <h3 className="font-bold text-white text-lg">Multi-Signal AI Engine</h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Fuses Indic NLP classification, phishing heuristics, UPI syntax, and Isolation Forest transaction anomaly modeling.
-            </p>
-          </div>
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+          <Link to="/overview" className="cyber-button-primary px-7 py-3.5 text-sm w-full sm:w-auto">
+            <span>Open Security Overview</span>
+            <ArrowRight className="w-4 h-4" />
+          </Link>
+          <Link to="/register" className="cyber-button-secondary px-7 py-3.5 text-sm w-full sm:w-auto">
+            <Lock className="w-4 h-4 text-sky-400" />
+            <span>Create Free Account</span>
+          </Link>
+        </div>
 
-          {/* Pillar 2 */}
-          <div className="cyber-card p-6 space-y-4 hover:border-cyan-500/40 transition-all group">
-            <div className="w-12 h-12 rounded-xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Eye className="w-6 h-6" />
+        {/* Live Quick Scanner */}
+        <div className="max-w-2xl mx-auto pt-4">
+          <div className="cyber-card-glow p-5 sm:p-6 text-left space-y-4">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-white flex items-center gap-1.5">
+                <Zap className="w-4 h-4 text-sky-400" />
+                Live Quick Threat Scanner
+              </span>
+              <span className="text-slate-400 font-mono text-[11px]">SMS • URL • UPI • QR URI</span>
             </div>
-            <h3 className="font-bold text-white text-lg">Explainable AI (XAI)</h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Never outputs black-box verdicts. Transparently displays individual risk factor contributions (+22 urgency, +27 payment demand).
-            </p>
-          </div>
 
-          {/* Pillar 3 */}
-          <div className="cyber-card p-6 space-y-4 hover:border-cyan-500/40 transition-all group">
-            <div className="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Network className="w-6 h-6" />
-            </div>
-            <h3 className="font-bold text-white text-lg">Fraud Network Intelligence</h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              NetworkX graph analytics traces interconnected money mule accounts, synthetic clusters, and layered cashout routes.
-            </p>
-          </div>
+            <form onSubmit={handleQuickScan} className="flex flex-col sm:flex-row gap-2.5">
+              <label htmlFor="quick-scan-input" className="sr-only">Paste SMS, URL, UPI ID, or QR URI</label>
+              <input
+                id="quick-scan-input"
+                type="text"
+                value={quickInput}
+                onChange={(e) => setQuickInput(e.target.value)}
+                placeholder="Paste suspicious SMS, phishing URL, UPI ID, or upi://pay?..."
+                className="fintech-input flex-1 font-mono text-xs"
+              />
+              <button type="submit" disabled={quickLoading || !quickInput.trim()} className="cyber-button-primary px-6 shrink-0">
+                {quickLoading ? 'Scanning...' : 'Scan Now'}
+              </button>
+            </form>
 
-          {/* Pillar 4 */}
-          <div className="cyber-card p-6 space-y-4 hover:border-cyan-500/40 transition-all group">
-            <div className="w-12 h-12 rounded-xl bg-red-500/10 text-red-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <PhoneCall className="w-6 h-6" />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+              <span>Samples:</span>
+              <button
+                type="button"
+                onClick={() => setQuickInput('Urgent: Your SBI KYC is expired! Pay Rs.10 to sbi.helpline.nodal@ybl or visit http://sbi-kyc-verification.top/update')}
+                className="text-sky-400 hover:underline"
+              >
+                KYC Scam SMS
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuickInput('http://bit.ly/free-cashback-kyc')}
+                className="text-sky-400 hover:underline font-mono"
+              >
+                Shortened Link
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuickInput('refund.desk.officer@okaxis')}
+                className="text-sky-400 hover:underline font-mono"
+              >
+                Suspicious VPA
+              </button>
             </div>
-            <h3 className="font-bold text-white text-lg">Emergency 1930 Helpline</h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Golden-hour rapid incident response generator providing formal incident briefs formatted for National Cyber Crime Portal submission.
-            </p>
+
+            {quickError && (
+              <div className="p-3 rounded-xl bg-red-950/35 border border-red-500/35 text-xs text-red-200 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <span>{quickError}</span>
+              </div>
+            )}
+
+            {quickResult && (
+              <div className="p-4 rounded-xl bg-[#091326] border border-[#1B3158] flex flex-col sm:flex-row items-center justify-between gap-4 animate-fade-in">
+                <div className="flex items-center gap-4">
+                  <RiskMeter score={quickResult.risk_score} category={quickResult.category} size="sm" showLabel={false} />
+                  <div>
+                    <div className="text-sm font-bold text-white">
+                      {quickResult.type} • {quickResult.category} RISK ({quickResult.risk_score}/100)
+                    </div>
+                    <p className="text-xs text-slate-300 mt-0.5 line-clamp-2">{quickResult.recommendation}</p>
+                    <p className="text-[10px] font-mono text-slate-500 mt-1">
+                      Mode: {quickResult.analysis_mode} • Model: {quickResult.model_version}
+                    </p>
+                  </div>
+                </div>
+                <Link
+                  to={
+                    quickResult.type === 'URL'
+                      ? '/check-url'
+                      : quickResult.type === 'QR'
+                      ? '/scan-qr'
+                      : '/scanner'
+                  }
+                  className="cyber-button-secondary shrink-0 w-full sm:w-auto"
+                >
+                  <span>Deep Inspect</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       </section>
 
-      {/* HOW IT WORKS */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="cyber-card-glow p-8 sm:p-12">
-          <div className="text-center space-y-3 mb-12">
-            <h2 className="text-xs font-bold uppercase tracking-widest text-cyan-400 font-mono">
-              HOW IT WORKS
-            </h2>
-            <p className="text-2xl sm:text-3xl font-extrabold text-white">
-              Four-Step Zero-Trust Payment Defense
-            </p>
-          </div>
+      {/* Capabilities Grid */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 space-y-8">
+        <div className="text-center space-y-2">
+          <p className="text-xs font-mono uppercase tracking-widest text-sky-400">Platform Capabilities</p>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
+            End-to-End Payment Fraud Defense
+          </h2>
+        </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-8 relative">
-            {/* Step 1 */}
-            <div className="space-y-3 text-center md:text-left">
-              <div className="w-10 h-10 rounded-full bg-cyan-500/20 text-cyan-400 font-mono font-bold flex items-center justify-center border border-cyan-500/40 mx-auto md:mx-0">
-                1
-              </div>
-              <h4 className="font-bold text-white text-base">Scan & Ingest</h4>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Scan QR codes, paste SMS communications, analyze external links, or simulate outgoing UPI transfers.
-              </p>
-            </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {features.map((f) => {
+            const Icon = f.icon;
+            return (
+              <Link
+                key={f.title}
+                to={f.to}
+                className="cyber-card p-6 space-y-3 hover:border-sky-400/40 transition-all group"
+              >
+                <div className="w-11 h-11 rounded-xl bg-blue-600/15 border border-sky-400/25 text-sky-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <Icon className="w-5 h-5" />
+                </div>
+                <h3 className="font-bold text-white text-base">{f.title}</h3>
+                <p className="text-xs text-slate-400 leading-relaxed">{f.desc}</p>
+              </Link>
+            );
+          })}
+        </div>
+      </section>
 
-            {/* Step 2 */}
-            <div className="space-y-3 text-center md:text-left">
-              <div className="w-10 h-10 rounded-full bg-cyan-500/20 text-cyan-400 font-mono font-bold flex items-center justify-center border border-cyan-500/40 mx-auto md:mx-0">
-                2
-              </div>
-              <h4 className="font-bold text-white text-base">Analyze Signals</h4>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                ML models evaluate linguistic manipulation, handle spoofing, domain entropy, and user behavioral deviation.
-              </p>
-            </div>
-
-            {/* Step 3 */}
-            <div className="space-y-3 text-center md:text-left">
-              <div className="w-10 h-10 rounded-full bg-cyan-500/20 text-cyan-400 font-mono font-bold flex items-center justify-center border border-cyan-500/40 mx-auto md:mx-0">
-                3
-              </div>
-              <h4 className="font-bold text-white text-base">Understand Risk</h4>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Review the explainable risk breakdown (0–100) detailing the exact social engineering hooks flagged.
-              </p>
-            </div>
-
-            {/* Step 4 */}
-            <div className="space-y-3 text-center md:text-left">
-              <div className="w-10 h-10 rounded-full bg-cyan-500/20 text-cyan-400 font-mono font-bold flex items-center justify-center border border-cyan-500/40 mx-auto md:mx-0">
-                4
-              </div>
-              <h4 className="font-bold text-white text-base">Prevent & Intercept</h4>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Pre-payment safety guardrail halts risky transfers before UPI PIN entry, preventing irreversible financial loss.
+      {/* Emergency Banner */}
+      <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-16">
+        <div className="cyber-card p-6 flex flex-col sm:flex-row items-center justify-between gap-4 border-red-500/25">
+          <div className="flex items-center gap-3">
+            <PhoneCall className="w-6 h-6 text-red-400 shrink-0" />
+            <div>
+              <h3 className="font-bold text-white text-sm">Emergency Cyber Fraud Response</h3>
+              <p className="text-xs text-slate-400">
+                Educational prototype — never connected to live bank rails. For real monetary loss in India, dial 1930 or visit cybercrime.gov.in.
               </p>
             </div>
           </div>
+          <Link to="/report-fraud" className="cyber-button-danger shrink-0">
+            Open Report Tool
+          </Link>
         </div>
       </section>
     </div>

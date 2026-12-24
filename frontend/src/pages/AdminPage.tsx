@@ -1,342 +1,496 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  ShieldAlert, Cpu, BarChart3, Activity, RefreshCw, AlertTriangle,
-  Database, CheckCircle2, TrendingUp, Users, MapPin, Globe, Sparkles
+  Activity,
+  AlertCircle,
+  Cpu,
+  Database,
+  FileWarning,
+  Plus,
+  RefreshCw,
+  ScrollText,
+  ShieldCheck,
+  Trash2,
+  Users,
 } from 'lucide-react';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { adminApi, getApiErrorMessage } from '../services/api';
+import { useToast } from '../context/ToastContext';
 import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell, LineChart, Line
-} from 'recharts';
-import { adminApi } from '../services/api';
-import { AdminStats, ModelPerformance } from '../types';
+  AdminStats,
+  AdminUserItem,
+  AuditLogItem,
+  FraudReportRecord,
+  ModelPerformance,
+  SuspiciousEntityItem,
+} from '../types';
+
+type AdminTab = 'overview' | 'users' | 'reports' | 'entities' | 'models' | 'audit';
 
 export const AdminPage: React.FC = () => {
+  const { showToast } = useToast();
+  const [tab, setTab] = useState<AdminTab>('overview');
   const [stats, setStats] = useState<AdminStats | null>(null);
+  const [health, setHealth] = useState<any>(null);
   const [models, setModels] = useState<ModelPerformance | null>(null);
+  const [users, setUsers] = useState<AdminUserItem[]>([]);
+  const [reports, setReports] = useState<FraudReportRecord[]>([]);
+  const [entities, setEntities] = useState<SuspiciousEntityItem[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [retraining, setRetraining] = useState(false);
-  const [retrainSuccess, setRetrainSuccess] = useState(false);
 
-  useEffect(() => {
-    fetchData();
-  }, []);
+  // Add entity form
+  const [newEntityType, setNewEntityType] = useState<'UPI' | 'URL' | 'DOMAIN' | 'PHONE'>('UPI');
+  const [newEntityVal, setNewEntityVal] = useState('');
+  const [newEntityScore, setNewEntityScore] = useState(75);
+  const [newEntityNotes, setNewEntityNotes] = useState('');
 
-  const fetchData = async () => {
+  const loadTabData = async (activeTab: AdminTab) => {
     setLoading(true);
+    setError('');
     try {
-      const [s, m] = await Promise.all([
-        adminApi.getStatistics(),
-        adminApi.getModelMetrics()
-      ]);
-      setStats(s);
-      setModels(m);
-    } catch (e) {
-      console.error(e);
+      if (activeTab === 'overview') {
+        const [s, h] = await Promise.all([adminApi.getStatistics(), adminApi.getSystemHealth()]);
+        setStats(s);
+        setHealth(h);
+      } else if (activeTab === 'users') {
+        setUsers(await adminApi.getUsers({ include_demo: false }));
+      } else if (activeTab === 'reports') {
+        setReports(await adminApi.getReports());
+      } else if (activeTab === 'entities') {
+        setEntities(await adminApi.getEntities());
+      } else if (activeTab === 'models') {
+        setModels(await adminApi.getModelMetrics());
+      } else if (activeTab === 'audit') {
+        setAuditLogs(await adminApi.getAuditLogs());
+      }
+    } catch (err) {
+      setError(getApiErrorMessage(err));
     } finally {
       setLoading(false);
     }
   };
 
+  useEffect(() => {
+    loadTabData(tab);
+  }, [tab]);
+
   const handleRetrain = async () => {
     setRetraining(true);
     try {
-      await adminApi.retrainModels();
-      setRetrainSuccess(true);
-      await fetchData();
-      setTimeout(() => setRetrainSuccess(false), 3000);
-    } catch (e) {
-      console.error(e);
+      const res = await adminApi.retrainModels();
+      setModels(res.metrics);
+      showToast(`Models retrained (${res.version}).`, 'success');
+    } catch (err) {
+      showToast(getApiErrorMessage(err), 'error');
     } finally {
       setRetraining(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="py-24 flex flex-col items-center justify-center text-center space-y-4">
-        <div className="w-12 h-12 border-4 border-cyan-500/20 border-t-cyan-500 rounded-full animate-spin" />
-        <p className="text-xs text-slate-400 font-mono">Loading SOC Admin Telemetry & Model Artifacts...</p>
-      </div>
-    );
-  }
+  const handleToggleUser = async (u: AdminUserItem) => {
+    try {
+      const updated = await adminApi.updateUserStatus(u.id, !u.is_active);
+      setUsers((prev) => prev.map((row) => (row.id === u.id ? { ...row, is_active: updated.is_active } : row)));
+      showToast(`User ${updated.email} ${updated.is_active ? 'activated' : 'deactivated'}.`, 'success');
+    } catch (err) {
+      showToast(getApiErrorMessage(err), 'error');
+    }
+  };
 
-  const categoryData = stats ? Object.entries(stats.scam_category_distribution).map(([name, count]) => ({ name, count })) : [];
-  const riskScoreData = stats ? Object.entries(stats.risk_score_distribution).map(([name, count]) => ({ name, count })) : [];
+  const handleReviewReport = async (r: FraudReportRecord, status: string, verification_status: string) => {
+    try {
+      const updated = await adminApi.reviewReport(r.id, {
+        status,
+        verification_status,
+        admin_notes: `Reviewed via Admin Console (${status}).`,
+      });
+      setReports((prev) => prev.map((row) => (row.id === r.id ? updated : row)));
+      showToast(`Report ${r.incident_id} updated to ${status}.`, 'success');
+    } catch (err) {
+      showToast(getApiErrorMessage(err), 'error');
+    }
+  };
+
+  const handleAddEntity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newEntityVal.trim()) return;
+    try {
+      const created = await adminApi.addEntity({
+        entity_type: newEntityType,
+        entity_value: newEntityVal.trim(),
+        risk_score: newEntityScore,
+        verification_status: 'FLAGGED_PATTERN',
+        notes: newEntityNotes.trim() || undefined,
+      });
+      setEntities((prev) => [created, ...prev]);
+      setNewEntityVal('');
+      setNewEntityNotes('');
+      showToast('Entity added to watchlist.', 'success');
+    } catch (err) {
+      showToast(getApiErrorMessage(err), 'error');
+    }
+  };
+
+  const handleDeleteEntity = async (id: number) => {
+    try {
+      await adminApi.deleteEntity(id);
+      setEntities((prev) => prev.filter((e) => e.id !== id));
+      showToast('Entity removed.', 'success');
+    } catch (err) {
+      showToast(getApiErrorMessage(err), 'error');
+    }
+  };
+
+  const tabs: Array<{ id: AdminTab; label: string; icon: any }> = [
+    { id: 'overview', label: 'Overview & Health', icon: Activity },
+    { id: 'users', label: 'Users', icon: Users },
+    { id: 'reports', label: 'Fraud Reports', icon: FileWarning },
+    { id: 'entities', label: 'Watchlist Entities', icon: Database },
+    { id: 'models', label: 'ML Evaluation', icon: Cpu },
+    { id: 'audit', label: 'Audit Logs', icon: ScrollText },
+  ];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 pb-16 pt-4">
-      {/* Title */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-lg bg-cyan-500/10 text-cyan-400">
-              <Cpu className="w-5 h-5" />
-            </div>
-            <span className="text-xs font-mono font-semibold uppercase text-cyan-400 tracking-wider">
-              SOC & AI OPERATIONS COMMAND
-            </span>
+    <div className="space-y-6 animate-fade-in">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase text-sky-400 tracking-wider">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>Protected Admin Console</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            Security Operations & Machine Learning Analytics
+            Administration & SOC Intelligence
           </h1>
-          <p className="text-xs text-slate-400 max-w-2xl">
-            Live telemetry monitoring, model evaluation metrics, synthetic database index status, and top blacklisted VPA entities.
+          <p className="text-xs sm:text-sm text-slate-400">
+            Strictly RBAC-protected endpoints. Every administrative mutation is written to Audit Logs.
           </p>
         </div>
-
-        {/* Retrain Button */}
-        <div className="flex items-center gap-3 shrink-0">
-          <button
-            onClick={handleRetrain}
-            disabled={retraining}
-            className="cyber-button-primary px-4 py-2 text-xs font-bold"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${retraining ? 'animate-spin' : ''}`} />
-            <span>{retraining ? 'Retraining Models...' : 'Retrain Pipeline On New Data'}</span>
-          </button>
-        </div>
+        <button type="button" onClick={() => loadTabData(tab)} className="cyber-button-secondary text-xs shrink-0">
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>Refresh</span>
+        </button>
       </div>
 
-      {retrainSuccess && (
-        <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2 animate-fade-in">
-          <CheckCircle2 className="w-4 h-4" />
-          <span>Pipeline successfully retrained! Updated model artifacts saved to app/ml/artifacts/.</span>
+      {/* Tabs */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        {tabs.map((t) => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 border transition-colors ${
+                tab === t.id
+                  ? 'bg-blue-600 text-white border-sky-400/50'
+                  : 'bg-[#0D1B34] text-slate-300 border-[#1B3158] hover:border-sky-400/30'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {error && (
+        <div className="p-3.5 rounded-xl bg-red-950/35 border border-red-500/35 text-red-200 text-xs flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
-      {/* Top 4 KPI Metrics */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="cyber-card p-5 space-y-1">
-          <span className="text-slate-400 text-xs">Total Synthetic Volume</span>
-          <div className="text-2xl font-extrabold font-mono text-white">
-            ₹{(stats?.protected_volume_inr || 84500000).toLocaleString('en-IN')}
+      {loading ? (
+        <div className="cyber-card p-12 text-center text-xs font-mono text-slate-400">Loading admin data...</div>
+      ) : tab === 'overview' && stats ? (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="cyber-card p-5 space-y-1">
+              <span className="text-xs text-slate-400">Total Users</span>
+              <div className="text-2xl font-mono font-extrabold text-white">{stats.total_users}</div>
+            </div>
+            <div className="cyber-card p-5 space-y-1">
+              <span className="text-xs text-slate-400">Total Scans</span>
+              <div className="text-2xl font-mono font-extrabold text-sky-300">{stats.scans_performed}</div>
+              <span className="text-[11px] font-mono text-slate-400">Live: {stats.live_scans}</span>
+            </div>
+            <div className="cyber-card p-5 space-y-1">
+              <span className="text-xs text-slate-400">Pending Reports</span>
+              <div className="text-2xl font-mono font-extrabold text-amber-300">{stats.pending_reports}</div>
+            </div>
+            <div className="cyber-card p-5 space-y-1">
+              <span className="text-xs text-slate-400">Risk Posture</span>
+              <div className="text-xl font-mono font-extrabold text-emerald-300">{stats.active_risk_level}</div>
+            </div>
           </div>
-          <span className="text-[11px] text-slate-500">Across 5,000+ demo txns</span>
-        </div>
 
-        <div className="cyber-card p-5 space-y-1">
-          <span className="text-slate-400 text-xs">Pre-Auth Interceptions</span>
-          <div className="text-2xl font-extrabold font-mono text-red-400">
-            {stats?.blocked_suspicious_count || 142}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="cyber-card p-6 space-y-3">
+              <h2 className="font-bold text-white text-sm">7-Day Activity</h2>
+              <div className="h-56">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={stats.daily_trends}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1B3158" />
+                    <XAxis dataKey="date" stroke="#64748B" fontSize={11} />
+                    <YAxis stroke="#64748B" fontSize={11} />
+                    <Tooltip contentStyle={{ backgroundColor: '#091326', borderColor: '#1B3158', borderRadius: '0.75rem', fontSize: 12 }} />
+                    <Bar dataKey="total_scans" fill="#38BDF8" name="Total Activity" />
+                    <Bar dataKey="threats_detected" fill="#EF4444" name="Flagged" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            {health && (
+              <div className="cyber-card p-6 space-y-3 text-xs">
+                <h2 className="font-bold text-white text-sm">System Health</h2>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="p-3 rounded-xl bg-[#091326] border border-[#1B3158]">
+                    <span className="text-slate-400">Primary DB</span>
+                    <div className={`font-mono font-bold mt-0.5 ${health.database?.primary_connected ? 'text-emerald-300' : 'text-red-300'}`}>
+                      {health.database?.primary_connected ? 'CONNECTED' : 'ERROR'}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#091326] border border-[#1B3158]">
+                    <span className="text-slate-400">LLM Assistant</span>
+                    <div className="font-mono font-bold text-sky-300 mt-0.5">{health.integrations?.llm_provider}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#091326] border border-[#1B3158]">
+                    <span className="text-slate-400">NLP Artifact</span>
+                    <div className={`font-mono font-bold mt-0.5 ${health.ml_artifacts?.message_classifier ? 'text-emerald-300' : 'text-amber-300'}`}>
+                      {health.ml_artifacts?.message_classifier ? 'READY' : 'FALLBACK'}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#091326] border border-[#1B3158]">
+                    <span className="text-slate-400">Anomaly Artifact</span>
+                    <div className={`font-mono font-bold mt-0.5 ${health.ml_artifacts?.anomaly_detector ? 'text-emerald-300' : 'text-amber-300'}`}>
+                      {health.ml_artifacts?.anomaly_detector ? 'READY' : 'FALLBACK'}
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[11px] font-mono text-slate-400">
+                  DB URL (masked): {health.database?.primary_url} • Rate Limiting: {String(health.security?.rate_limiting_enabled)}
+                </p>
+              </div>
+            )}
           </div>
-          <span className="text-[11px] text-red-400/80">Halted high-risk attempts</span>
         </div>
-
-        <div className="cyber-card p-5 space-y-1">
-          <span className="text-slate-400 text-xs">Threat Incidents Cataloged</span>
-          <div className="text-2xl font-extrabold font-mono text-amber-400">
-            {stats?.threats_detected || 87}
+      ) : tab === 'users' ? (
+        <div className="cyber-card overflow-x-auto">
+          <div className="p-4 border-b border-[#1B3158] text-xs text-slate-400">
+            Showing live registered accounts (synthetic demo filler hidden by default).
           </div>
-          <span className="text-[11px] text-amber-400/80">Synthetic intelligence db</span>
+          {users.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-500">No non-demo user accounts registered yet.</div>
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#091326] text-slate-400 font-mono text-[10px] uppercase">
+                <tr>
+                  <th className="px-4 py-3">Email</th>
+                  <th className="px-4 py-3">Name</th>
+                  <th className="px-4 py-3">Role</th>
+                  <th className="px-4 py-3">Scans / Reports</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1B3158]/60">
+                {users.map((u) => (
+                  <tr key={u.id}>
+                    <td className="px-4 py-3 font-mono text-white">{u.email}</td>
+                    <td className="px-4 py-3 text-slate-300">{u.full_name || '—'}</td>
+                    <td className="px-4 py-3 font-mono text-sky-300 uppercase">{u.role}</td>
+                    <td className="px-4 py-3 font-mono text-slate-300">{u.scan_count} / {u.report_count}</td>
+                    <td className="px-4 py-3">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${u.is_active ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300'}`}>
+                        {u.is_active ? 'ACTIVE' : 'DISABLED'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button type="button" onClick={() => handleToggleUser(u)} className="cyber-button-secondary py-1 px-2.5 text-[11px]">
+                        {u.is_active ? 'Disable' : 'Enable'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
+      ) : tab === 'reports' ? (
+        <div className="cyber-card overflow-x-auto">
+          {reports.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-500">No fraud reports submitted yet.</div>
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#091326] text-slate-400 font-mono text-[10px] uppercase">
+                <tr>
+                  <th className="px-4 py-3">Incident</th>
+                  <th className="px-4 py-3">Entity</th>
+                  <th className="px-4 py-3">Type</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Review Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1B3158]/60">
+                {reports.map((r) => (
+                  <tr key={r.id}>
+                    <td className="px-4 py-3 font-mono text-sky-300">
+                      {r.incident_id}
+                      {r.duplicate_of_id && <span className="ml-1 text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">DUP</span>}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-slate-200 max-w-xs truncate">{r.reported_upi || r.reported_url || '—'}</td>
+                    <td className="px-4 py-3 text-slate-300">{r.scam_type}</td>
+                    <td className="px-4 py-3 font-mono text-[11px] text-amber-300">{r.status}</td>
+                    <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
+                      <button type="button" onClick={() => handleReviewReport(r, 'UNDER_REVIEW', 'UNVERIFIED')} className="cyber-button-secondary py-1 px-2 text-[10px]">Review</button>
+                      <button type="button" onClick={() => handleReviewReport(r, 'VERIFIED_PATTERN', 'CORROBORATED')} className="cyber-button-primary py-1 px-2 text-[10px]">Corroborate</button>
+                      <button type="button" onClick={() => handleReviewReport(r, 'DISMISSED', 'REJECTED')} className="cyber-button-danger py-1 px-2 text-[10px]">Dismiss</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      ) : tab === 'entities' ? (
+        <div className="space-y-4">
+          <form onSubmit={handleAddEntity} className="cyber-card p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+            <div className="md:col-span-2">
+              <label htmlFor="ent-type" className="fintech-label">Type</label>
+              <select id="ent-type" value={newEntityType} onChange={(e) => setNewEntityType(e.target.value as any)} className="fintech-input text-xs">
+                <option value="UPI">UPI</option>
+                <option value="DOMAIN">DOMAIN</option>
+                <option value="URL">URL</option>
+                <option value="PHONE">PHONE</option>
+              </select>
+            </div>
+            <div className="md:col-span-4">
+              <label htmlFor="ent-val" className="fintech-label">Entity Value</label>
+              <input id="ent-val" type="text" value={newEntityVal} onChange={(e) => setNewEntityVal(e.target.value)} required className="fintech-input font-mono text-xs" placeholder="suspect@upi or bad-domain.top" />
+            </div>
+            <div className="md:col-span-1">
+              <label htmlFor="ent-score" className="fintech-label">Risk</label>
+              <input id="ent-score" type="number" min={0} max={100} value={newEntityScore} onChange={(e) => setNewEntityScore(Number(e.target.value))} className="fintech-input font-mono text-xs" />
+            </div>
+            <div className="md:col-span-3">
+              <label htmlFor="ent-notes" className="fintech-label">Notes</label>
+              <input id="ent-notes" type="text" value={newEntityNotes} onChange={(e) => setNewEntityNotes(e.target.value)} className="fintech-input text-xs" placeholder="Reason..." />
+            </div>
+            <button type="submit" className="md:col-span-2 cyber-button-primary py-2.5">
+              <Plus className="w-4 h-4" />
+              <span>Add</span>
+            </button>
+          </form>
 
-        <div className="cyber-card p-5 space-y-1">
-          <span className="text-slate-400 text-xs">Current Surveillance Mode</span>
-          <div className="text-2xl font-extrabold font-mono text-cyan-400">
-            ACTIVE GUARD
+          <div className="cyber-card overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#091326] text-slate-400 font-mono text-[10px] uppercase">
+                <tr>
+                  <th className="px-4 py-3">Type</th>
+                  <th className="px-4 py-3">Value</th>
+                  <th className="px-4 py-3">Risk</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Source</th>
+                  <th className="px-4 py-3 text-right">Delete</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1B3158]/60">
+                {entities.map((e) => (
+                  <tr key={e.id}>
+                    <td className="px-4 py-3 font-mono text-sky-300">{e.entity_type}</td>
+                    <td className="px-4 py-3 font-mono text-white">{e.entity_value}</td>
+                    <td className="px-4 py-3 font-mono text-red-300 font-bold">{e.risk_score}</td>
+                    <td className="px-4 py-3 font-mono text-[10px] text-amber-300">{e.verification_status}</td>
+                    <td className="px-4 py-3 font-mono text-[10px] text-slate-400">{e.source}</td>
+                    <td className="px-4 py-3 text-right">
+                      <button type="button" onClick={() => handleDeleteEntity(e.id)} className="p-1.5 rounded-lg text-slate-400 hover:text-red-300 hover:bg-red-500/10" aria-label={`Delete ${e.entity_value}`}>
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-          <span className="text-[11px] text-slate-500">Zero Trust Verification</span>
         </div>
-      </div>
+      ) : tab === 'models' && models ? (
+        <div className="space-y-6">
+          <div className="cyber-card-glow p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1B3158] pb-4">
+              <div>
+                <h2 className="text-lg font-bold text-white">{models.model_name} ({models.version})</h2>
+                <p className="text-xs font-mono text-sky-300">{models.model_type}</p>
+              </div>
+              <button type="button" onClick={handleRetrain} disabled={retraining} className="cyber-button-primary">
+                <RefreshCw className={`w-4 h-4 ${retraining ? 'animate-spin' : ''}`} />
+                <span>{retraining ? 'Retraining...' : 'Retrain Models'}</span>
+              </button>
+            </div>
 
-      {/* ML PERFORMANCE & EVALUATION SECTION */}
-      <div className="cyber-card-glow p-6 sm:p-8 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-4">
-          <div>
-            <span className="text-xs font-mono text-cyan-400 font-bold uppercase">
-              MODEL EVALUATION TELEMETRY
-            </span>
-            <h3 className="text-lg font-bold text-white">
-              {models?.model_name || 'Multilingual NLP Scam Classifier'}
-            </h3>
-            <p className="text-xs text-slate-400 font-mono mt-0.5">
-              Architecture: {models?.model_type || 'TF-IDF + Calibrated Logistic Regression'}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              {[
+                ['Accuracy', `${(models.accuracy * 100).toFixed(1)}%`],
+                ['Precision', `${(models.precision * 100).toFixed(1)}%`],
+                ['Recall', `${(models.recall * 100).toFixed(1)}%`],
+                ['F1 Score', `${(models.f1_score * 100).toFixed(1)}%`],
+                ['ROC-AUC', models.roc_auc !== undefined ? models.roc_auc.toFixed(3) : '—'],
+              ].map(([k, v]) => (
+                <div key={k} className="p-3.5 rounded-xl bg-[#091326] border border-[#1B3158]">
+                  <span className="text-[11px] text-slate-400">{k}</span>
+                  <div className="text-xl font-mono font-extrabold text-sky-300 mt-1">{v}</div>
+                </div>
+              ))}
+            </div>
+
+            {models.cv_f1_mean !== undefined && (
+              <p className="text-xs font-mono text-slate-300">
+                5-Fold StratifiedGroupKFold F1: {(models.cv_f1_mean * 100).toFixed(1)}% ± {((models.cv_f1_std || 0) * 100).toFixed(1)}%
+              </p>
+            )}
+
+            {models.anomaly_model && (
+              <div className="p-4 rounded-xl bg-[#091326] border border-[#1B3158] space-y-1 text-xs">
+                <p className="font-bold text-white">Isolation Forest Anomaly Model ({models.anomaly_model.version})</p>
+                <p className="font-mono text-slate-300">
+                  Acc={(models.anomaly_model.accuracy * 100).toFixed(1)}% • Prec={(models.anomaly_model.precision * 100).toFixed(1)}% • Rec={(models.anomaly_model.recall * 100).toFixed(1)}% • F1={(models.anomaly_model.f1_score * 100).toFixed(1)}% • AUC={models.anomaly_model.roc_auc.toFixed(3)}
+                </p>
+              </div>
+            )}
+
+            <p className="text-[11px] text-amber-200 bg-amber-950/20 border border-amber-500/25 rounded-xl p-3">
+              {models.synthetic_disclaimer}
             </p>
           </div>
-          <span className="text-xs font-mono px-3 py-1 rounded bg-slate-900 text-slate-300 border border-slate-700">
-            Samples: {models?.training_sample_count || 1200}
-          </span>
         </div>
-
-        {/* Evaluation Metrics 4 Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <div className="bg-slate-900/80 p-4 rounded-xl border border-slate-800 space-y-1">
-            <span className="text-slate-400 text-xs">Accuracy</span>
-            <div className="text-3xl font-extrabold font-mono text-cyan-400">
-              {((models?.accuracy || 0.966) * 100).toFixed(1)}%
-            </div>
-            <span className="text-[10px] text-slate-500">Holdout validation set</span>
-          </div>
-
-          <div className="bg-slate-900/80 p-4 rounded-xl border border-slate-800 space-y-1">
-            <span className="text-slate-400 text-xs">Precision</span>
-            <div className="text-3xl font-extrabold font-mono text-emerald-400">
-              {((models?.precision || 0.96) * 100).toFixed(1)}%
-            </div>
-            <span className="text-[10px] text-slate-500">Low false alarm rate</span>
-          </div>
-
-          <div className="bg-slate-900/80 p-4 rounded-xl border border-slate-800 space-y-1">
-            <span className="text-slate-400 text-xs">Recall</span>
-            <div className="text-3xl font-extrabold font-mono text-indigo-400">
-              {((models?.recall || 0.973) * 100).toFixed(1)}%
-            </div>
-            <span className="text-[10px] text-slate-500">High scam catch rate</span>
-          </div>
-
-          <div className="bg-slate-900/80 p-4 rounded-xl border border-slate-800 space-y-1">
-            <span className="text-slate-400 text-xs">F1 Score</span>
-            <div className="text-3xl font-extrabold font-mono text-purple-400">
-              {((models?.f1_score || 0.966) * 100).toFixed(1)}%
-            </div>
-            <span className="text-[10px] text-slate-500">Harmonic balance</span>
-          </div>
-        </div>
-
-        {/* Confusion Matrix Grid & Synthetic Disclaimer */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
-          {/* Confusion matrix */}
-          <div className="space-y-2">
-            <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
-              VALIDATION CONFUSION MATRIX
-            </h4>
-            <div className="grid grid-cols-2 gap-2 text-center text-xs font-mono">
-              <div className="p-4 rounded-xl bg-emerald-950/30 border border-emerald-500/30 space-y-1">
-                <div className="text-xl font-bold text-emerald-400">
-                  {models?.confusion_matrix?.tp ?? 145}
-                </div>
-                <div className="text-[11px] text-emerald-300">True Positives (Scams Flagged)</div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-red-950/30 border border-red-500/30 space-y-1">
-                <div className="text-xl font-bold text-red-400">
-                  {models?.confusion_matrix?.fp ?? 6}
-                </div>
-                <div className="text-[11px] text-red-300">False Positives (False Alarms)</div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-red-950/30 border border-red-500/30 space-y-1">
-                <div className="text-xl font-bold text-red-400">
-                  {models?.confusion_matrix?.fn ?? 4}
-                </div>
-                <div className="text-[11px] text-red-300">False Negatives (Missed Scams)</div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-emerald-950/30 border border-emerald-500/30 space-y-1">
-                <div className="text-xl font-bold text-emerald-400">
-                  {models?.confusion_matrix?.tn ?? 145}
-                </div>
-                <div className="text-[11px] text-emerald-300">True Negatives (Clean Verified)</div>
-              </div>
-            </div>
-          </div>
-
-          {/* Explicit Synthetic Disclaimer from prompt section 20 */}
-          <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 flex flex-col justify-between space-y-4">
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 text-amber-400 text-xs font-bold uppercase tracking-wider">
-                <AlertTriangle className="w-4 h-4" />
-                <span>MODEL TRANSPARENCY & DATASET STATEMENT</span>
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                “{models?.synthetic_disclaimer || 'Performance shown is based on synthetic/demo data and does not represent production fraud-detection accuracy.'}”
-              </p>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                Training data incorporates multilingual synthetic Indic scam patterns across Hindi, Kannada, Telugu, Tamil, Marathi, and English.
-              </p>
-            </div>
-            <div className="text-[11px] font-mono text-cyan-400">
-              Artifact storage: backend/app/ml/artifacts/
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* TOP SUSPICIOUS UPIS TABLE */}
-      <div className="cyber-card p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="space-y-0.5">
-            <h3 className="font-bold text-white text-base">Top Suspicious Synthetic UPI Identifiers</h3>
-            <p className="text-xs text-slate-400">High-risk VPAs aggregated from synthetic community fraud complaints</p>
-          </div>
-          <span className="text-xs font-mono text-red-400 font-bold">Priority Surveillance</span>
-        </div>
-
-        <div className="overflow-x-auto">
+      ) : tab === 'audit' ? (
+        <div className="cyber-card overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-800 text-slate-400 uppercase font-mono text-[11px]">
-                <th className="pb-3">UPI ID (VPA)</th>
-                <th className="pb-3">Threat Score</th>
-                <th className="pb-3">Demo Reports</th>
-                <th className="pb-3">Graph Links</th>
-                <th className="pb-3">Status</th>
+            <thead className="bg-[#091326] text-slate-400 font-mono text-[10px] uppercase">
+              <tr>
+                <th className="px-4 py-3">Time</th>
+                <th className="px-4 py-3">Action</th>
+                <th className="px-4 py-3">Actor</th>
+                <th className="px-4 py-3">Target</th>
+                <th className="px-4 py-3">IP</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60 font-mono">
-              {(stats?.top_suspicious_upis || []).map((u, i) => (
-                <tr key={i} className="hover:bg-slate-900/50 transition-colors">
-                  <td className="py-3 text-cyan-300 font-semibold">{u.upi_id}</td>
-                  <td className="py-3 font-bold text-red-400">{u.risk_score} / 100</td>
-                  <td className="py-3 text-slate-300">{u.report_count} complaints</td>
-                  <td className="py-3 text-slate-300">{u.connected_entities} connected</td>
-                  <td className="py-3">
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/30">
-                      {u.status}
-                    </span>
-                  </td>
+            <tbody className="divide-y divide-[#1B3158]/60 font-mono">
+              {auditLogs.map((log) => (
+                <tr key={log.id}>
+                  <td className="px-4 py-2.5 text-slate-400 whitespace-nowrap">{new Date(log.created_at).toLocaleString()}</td>
+                  <td className="px-4 py-2.5 text-sky-300 font-semibold">{log.action}</td>
+                  <td className="px-4 py-2.5 text-slate-200">{log.actor_email || 'anonymous'} ({log.actor_role})</td>
+                  <td className="px-4 py-2.5 text-slate-400">{log.target_type}:{log.target_id}</td>
+                  <td className="px-4 py-2.5 text-slate-500">{log.ip_address || '—'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      </div>
-
-      {/* CHARTS: DAILY TRENDS & GEOGRAPHIC DISTRIBUTION */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Daily attempts chart */}
-        <div className="cyber-card p-6 space-y-4">
-          <div>
-            <h3 className="font-bold text-white text-base">Weekly Fraud Scan Throughput</h3>
-            <p className="text-xs text-slate-400">Total scans vs intercepted threats</p>
-          </div>
-          <div className="h-60 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={stats?.daily_trends || []}>
-                <XAxis dataKey="date" stroke="#64748B" fontSize={11} />
-                <YAxis stroke="#64748B" fontSize={11} />
-                <Tooltip contentStyle={{ backgroundColor: '#111827', borderColor: '#374151', borderRadius: '0.5rem' }} />
-                <Bar dataKey="total_scans" fill="#0EA5E9" name="Scans" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="threats_detected" fill="#EF4444" name="Threats" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Regional Distribution */}
-        <div className="cyber-card p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-cyan-400" />
-            <div>
-              <h3 className="font-bold text-white text-base">Regional Threat Distribution (Synthetic)</h3>
-              <p className="text-xs text-slate-400">Incident density across metro payment corridors</p>
-            </div>
-          </div>
-          <div className="space-y-3 pt-2">
-            {(stats?.geo_distribution || []).map((g, i) => (
-              <div key={i} className="space-y-1">
-                <div className="flex justify-between text-xs text-slate-300">
-                  <span>{g.region}</span>
-                  <span className="font-mono font-bold text-cyan-400">{g.incidents} incidents ({g.pct}%)</span>
-                </div>
-                <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                  <div className="h-full bg-cyan-500 rounded-full" style={{ width: `${g.pct * 2}%` }} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+      ) : null}
     </div>
   );
 };

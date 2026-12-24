@@ -1,210 +1,202 @@
-# 🛡️ UPI SHIELD
-### AI-Powered UPI Scam Detection, Prevention & Fraud Intelligence Platform
+# UPI SHIELD — Portfolio Edition v2.0
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.141-009688.svg)](https://fastapi.tiangolo.com/)
-[![React](https://img.shields.io/badge/React-18.2-61DAFB.svg)](https://react.dev/)
+**AI-Powered UPI Fraud Detection, Phishing Analysis & Financial Cybersecurity Platform**
+
+[![Python](https://img.shields.io/badge/Python-3.10+-2563EB.svg)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.141-0EA5E9.svg)](https://fastapi.tiangolo.com/)
+[![React](https://img.shields.io/badge/React-18.2-38BDF8.svg)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.2-3178C6.svg)](https://www.typescriptlang.org/)
-[![TailwindCSS](https://img.shields.io/badge/Tailwind-3.4-38B2AC.svg)](https://tailwindcss.com/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Tailwind CSS](https://img.shields.io/badge/TailwindCSS-3.4-06B6D4.svg)](https://tailwindcss.com/)
+[![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-1.7-F97316.svg)](https://scikit-learn.org/)
+
+> **Important Disclaimer:** UPI SHIELD is an educational and software engineering portfolio project. It is **not** affiliated with, certified by, or connected to NPCI, RBI, any bank, or government agency, and it never processes real UPI payments. All risk thresholds (`0–29` Low, `30–69` Suspicious, `70–100` High) are application-defined illustrative indicators evaluated on synthetic data.
 
 ---
 
 ## 1. Project Overview & Problem Statement
 
-### The Problem
-Unified Payments Interface (UPI) processes over **14 billion transactions monthly** in India, becoming the backbone of consumer payments. However, this ubiquity has triggered an explosion in social engineering frauds:
-- **Fake KYC Threats**: SMS threatening account suspension unless a "Re.1 verification fee" is sent.
-- **Utility Blackout Extortion**: Midnight power disconnection notices coercing immediate UPI transfers.
-- **Deceptive Debit QR Codes**: Scammers tricking sellers on OLX/marketplaces into scanning a QR and entering their UPI PIN to "receive" money, which actually debits their account.
-- **Account Drains & Money Mule Rings**: Fraud syndicates rapidly layering stolen funds through daisy-chained mule accounts within minutes.
+Digital payment fraud targeting Unified Payments Interface (UPI) users commonly relies on social engineering rather than breaking payment cryptography:
+- **Fake KYC & Utility Disconnection Threats:** Urgent SMS/WhatsApp notices demanding ₹1/₹10 "verification fees" or linking to lookalike domains.
+- **Deceptive Debit QR Codes & Fake Refunds:** Tricking users into scanning a QR code and entering their UPI PIN under the false claim of *receiving* a refund or cashback.
+- **Forged Payment Screenshots:** Claiming a payment succeeded using altered receipt images without an actual bank credit.
+- **Account Takeover & Nocturnal Anomalies:** Sudden high-value transfers at odd hours from new devices to unfamiliar recipients.
 
-### The Solution
-**UPI SHIELD** is a production-style, demo-ready hackathon platform engineered to answer the critical question:
-> **“Is this UPI interaction potentially fraudulent, why is it risky, and what should the user do next?”**
-
-It combines **7 distinct detection signals** with **Explainable AI (XAI)**, a **pre-payment safety interceptor**, an interactive **NetworkX fraud network graph**, and a dedicated **1930 National Cyber Crime helpline emergency workflow**.
+**UPI SHIELD v2.0** upgrades the original hackathon prototype into a secure, modular, full-stack portfolio platform that evaluates messages, URLs, UPI IDs, QR codes, screenshots, and transaction metadata with **explainable risk scoring**, **real database-backed analytics**, **strict RBAC authentication**, and a **multilingual AI security assistant**.
 
 ---
 
-## 2. Key Innovations
+## 2. Key Features
 
-1. **Multi-Signal AI Fusion**: Integrates NLP message classification, URL phishing heuristics, UPI VPA syntax validation, QR code payload extraction, Isolation Forest transaction anomaly detection, user behavioural baseline profiling, and NetworkX graph centrality.
-2. **Explainable AI (XAI)**: Does NOT simply label "Scam". Transparently displays individual risk factor contributions (e.g. `Urgency: +22`, `Payment Demand: +27`, `Unknown Recipient: +18`).
-3. **Multilingual Indian Scam Coverage**: Auto-detects and analyzes scam patterns across **English, Hindi (हिंदी), Kannada (ಕನ್ನಡ), Telugu (తెలుగు), Tamil (தமிழ்), and Marathi (मराठी)**.
-4. **Pre-Payment Safety Interceptor**: Realistic payment simulator (mimicking Google Pay / PhonePe) that halts dangerous transfers *before* PIN authorization.
-5. **Interactive Fraud Network**: Visualizes money mule rings, burner phone links, and cashout accounts using NetworkX.
-6. **Emergency 1930 Cyber Helpline Workflow**: Generates formal incident summaries (`UPI-2026-XXXXXX`) formatted for submission to the National Cyber Crime Reporting Portal (`cybercrime.gov.in`).
-
----
-
-## 3. Demo Credentials (For Hackathon Judges)
-
-| Role | Email | Password | Access Level |
-|---|---|---|---|
-| **SOC Admin** | `admin@upishield.demo` | `Admin@123` | Full SOC telemetry, model metrics, retraining triggers |
-| **Demo User** | `user@upishield.demo` | `User@123` | Standard consumer protection, payment simulation |
-
-*Quick-access buttons to log in as either user in 1-click are available on the [Login Page](/login).*
+| Module | Capabilities |
+|---|---|
+| **Overview** | Live DB-backed metrics, 7-day trend chart, risk tier donut chart, recent alerts, and transactions clearly tagged `DEMO` vs live. |
+| **AI Fraud Scanner** | Unified workbench combining **Transaction Anomaly Detection** (deterministic Isolation Forest + contextual rules), **Multilingual Message NLP** (en/hi/kn/te/ta/mr), and **UPI VPA Check**. |
+| **QR Code Scanner** | Real QR image upload decoded client-side via `jsQR`, URI parameter preview **before** assessment, malformed/token-amount checks, DB watchlist lookup, no auto-payment. |
+| **URL Security Checker** | Pure static, **SSRF-safe** inspection for lookalike/typosquatting domains, URL shorteners, `@` userinfo deception, punycode, HTTPS status, suspicious query params, and local watchlist matches. |
+| **Screenshot Analyzer** | Validated image upload + real OCR via `tesseract.js` (`eng`/`hin`/`kan`) or optional server `pytesseract`. Shows editable extracted text before analysis and warns that screenshots are never proof of payment. |
+| **Transaction History** | Authenticated user's own scan & transaction history with search, risk-tier filter, delete own scan, and formula-safe CSV export. |
+| **Fraud Analytics** | Real DB aggregates across Daily/Weekly/Monthly windows, live vs demo vs personal scope filters, charts, downloadable **CSV** and genuine **`%PDF-1.4`** reports. |
+| **AI Security Assistant** | Backend-only LLM proxy (Gemini or OpenAI) in **English, Kannada, and Hindi** with strict PIN/OTP safety guardrails and a clearly labeled `KNOWLEDGE_BASE_FALLBACK` mode when no LLM key is set. |
+| **Report Fraud (1930 Flow)** | Submit UPI ID, URL, phone, scam message, description, and validated evidence image. Performs duplicate detection, keeps reports `UNVERIFIED` until reviewed, supports incident ID status tracking, and prints a 1930 brief. |
+| **Settings** | Profile updates, language preference, notification toggles, and password change (revoking prior JWT sessions via `token_version`). |
+| **Protected Admin Console** | Strictly RBAC-protected tabs: Overview & System Health, User Management, Fraud Reports Review Queue, Suspicious Entities CRUD, ML Evaluation & Retrain, and Audit Logs. |
+| **Interactive Lab** | Preserved **NetworkX Fraud Ring Graph** and **8-Archetype Scam Simulator** + **Pre-Payment Safety Interceptor** modal. |
 
 ---
 
-## 4. 5-Minute Judge Demo Flow
+## 3. System Architecture
 
-A persistent **"JUDGE DEMO MODE"** toolbar is pinned at the top of the interface with 1-click access to the 5 core judging scenarios:
-
-1. **Scenario 1: Multilingual KYC Phishing** (Click `1. NLP Scam AI`)
-   - Tests a realistic Hindi/Kannada SBI account block message.
-   - Observe auto-language detection, `94/100 🔴 CRITICAL` score, and XAI feature weights.
-2. **Scenario 2: Fake Refund / Cashback** (Click `2. Social Engineering`)
-   - Tests a phantom ₹4,850 PhonePe refund lure prompting for UPI PIN entry.
-3. **Scenario 3: Manipulated Payment QR Code** (Click `3. QR Analysis`)
-   - Decodes protocol parameters (`pa`, `pn`, `am`) and flags high-risk destination VPAs.
-4. **Scenario 4: Nocturnal Transaction Anomaly** (Click `4. Isolation Forest ML`)
-   - Simulates an abnormal ₹45,000 transfer attempted at 03:15 AM to a new recipient.
-   - Isolation Forest identifies amount anomaly (95%) and time anomaly (82%).
-5. **Scenario 5: Connected Fraud Network** (Click `5. NetworkX Graph`)
-   - Explores the interactive syndicate graph showing laundering links from victims to mule accounts.
-6. **Pre-Payment Interceptor Test**:
-   - Click the **"Simulate Payment"** button in the top navigation bar.
-   - Enter ₹25,000 to `rajesh123@upi` at 3:15 AM to see the live safety warning dialog with `[CANCEL PAYMENT]` guidance.
-7. **Emergency 1930 Incident Response**:
-   - Click **"🚨 I Lost Money"** to test the intake flow and generate an official printable incident brief.
-
----
-
-## 5. Technology Stack
-
-- **Frontend**: React 18, TypeScript, Vite, Tailwind CSS, Lucide React, Recharts, Canvas Confetti, React Router DOM, Axios
-- **Backend**: Python 3.10+, FastAPI, Pydantic v2, SQLAlchemy, Uvicorn
-- **AI / ML**: Scikit-Learn (TF-IDF + Logistic Regression, Isolation Forest), NetworkX
-- **Database**: MongoDB (Atlas & local cluster ready) / SQLite (zero-friction local run) / PostgreSQL
-- **Containerization**: Docker, Docker Compose
-
----
-
-## 6. Project Structure
-
-```
-upi-shield/
-├── backend/
-│   ├── app/
-│   │   ├── api/             # REST endpoints (auth, analyze, dashboard, network, reports, admin)
-│   │   ├── core/            # Config, JWT authentication, PBKDF2 cryptography
-│   │   ├── database/        # SQLAlchemy session, ORM models & MongoDB connection manager
-│   │   ├── ml/              # Model training pipelines, synthetic datasets, saved artifacts
-│   │   ├── schemas/         # Pydantic v2 request/response schemas
-│   │   ├── services/        # Message, URL, UPI, QR, Anomaly, Graph, and Unified Risk Engine
-│   │   └── main.py          # FastAPI application entry point with lifespan events
-│   ├── scripts/
-│   │   └── seed_database.py # Database seeder (1000+ users, 5000+ txns, 200+ VPAs)
-│   ├── tests/
-│   │   └── test_api.py      # Automated pytest suite (10 unit/integration tests)
-│   ├── requirements.txt
-│   └── upi_shield.db        # Seeded local SQLite database
-├── frontend/
-│   ├── src/
-│   │   ├── components/      # RiskMeter, ExplainabilityCard, DemoModeBar, SimulatedPaymentModal
-│   │   ├── context/         # AuthContext, DemoContext
-│   │   ├── pages/           # 13 complete feature pages
-│   │   ├── services/        # Axios API client
-│   │   ├── types/           # TypeScript interfaces
-│   │   ├── App.tsx
-│   │   └── main.tsx
-│   ├── package.json
-│   └── vite.config.ts
-├── docker/
-│   ├── Dockerfile.backend
-│   ├── Dockerfile.frontend
-│   └── nginx.conf
-├── docs/
-│   ├── architecture.md      # Full architectural blueprint
-│   ├── api.md               # REST API documentation
-│   └── ml.md                # Machine learning details & metrics
-├── docker-compose.yml
-├── .env.example
-└── README.md
+```mermaid
+flowchart LR
+    User["Web Browser (React 18 + TS + Vite)"] -->|HTTPS + Bearer JWT / HttpOnly Cookie| API["FastAPI Backend (/api)"]
+    User -->|Client-side jsQR & tesseract.js| Local["Local QR Decode & OCR"]
+    API --> Sec["Security Layer: Bcrypt, JWT + token_version, Rate Limiter, Masking, Upload Validator"]
+    Sec --> Services["Detection Services"]
+    Services --> ML["Scikit-Learn Artifacts (Word+Char TF-IDF LR + Isolation Forest)"]
+    Services --> Static["SSRF-Safe URL / UPI / QR / Screenshot Analyzers"]
+    Services --> Graph["NetworkX Fraud Graph"]
+    API --> Assist["Backend AI Assistant (Gemini / OpenAI or KB Fallback)"]
+    API --> DB["SQLAlchemy ORM (SQLite local / PostgreSQL prod)"]
+    API -.->|Optional Mirror| Mongo["MongoDB"]
+    API --> Uploads["Validated Uploads Dir (outside web root)"]
 ```
 
+See [SYSTEM_ARCHITECTURE.md](file:///d:/My%20projects/upi-shield/SYSTEM_ARCHITECTURE.md) for full details.
+
 ---
 
-## 7. Installation & Local Setup
+## 4. Technology Stack
+
+- **Frontend:** React 18, TypeScript 5.2, Vite 5.4, Tailwind CSS 3.4, Recharts 2.12, Lucide React, React Router v6, Axios, `jsQR`, `tesseract.js`. Deployed on **Vercel**.
+- **Backend:** Python 3.10+, FastAPI 0.141, Pydantic v2, SQLAlchemy 2.0, Uvicorn, `httpx`, `bcrypt`, `python-jose`.
+- **ML & Graph:** `scikit-learn` (Word+Char `FeatureUnion` TF-IDF + Logistic Regression, `IsolationForest`), `NetworkX`, `pandas`, `numpy`, `joblib`.
+- **Database:** SQLite (local default), PostgreSQL (production recommended), optional MongoDB mirror (`pymongo`).
+
+---
+
+## 5. Screenshots
+
+> Run the app locally (see Section 6) to capture portfolio screenshots into `docs/screenshots/` for your GitHub showcase:
+> - `overview.png` — Navy & electric-blue Overview dashboard with live DB charts
+> - `scanner.png` — AI Fraud Scanner with explainable risk breakdown
+> - `qr-scanner.png` — QR Code Scanner showing pre-assessment decoded parameters
+> - `analytics.png` — Fraud Analytics with CSV / PDF exports
+> - `admin.png` — Protected Admin Console & Leakage-Free ML Evaluation tab
+
+---
+
+## 6. Local Installation & Setup
 
 ### Prerequisites
-- Python 3.10 or higher
-- Node.js 18+ and npm
+- Python 3.10+
+- Node.js 18+ and npm (`npm.cmd` on Windows PowerShell if script execution policy blocks `npm.ps1`)
 
-### 1. Backend Setup
+### Backend Setup
 ```bash
-# Navigate to backend
 cd backend
-
-# Create virtual environment
 python -m venv venv
 
-# Activate virtual environment
-# On Windows PowerShell:
-venv\Scripts\Activate.ps1
-# On Linux / macOS:
-source venv/bin/activate
+# Windows PowerShell:
+.\venv\Scripts\Activate.ps1
+# Linux / macOS:
+# source venv/bin/activate
 
-# Install dependencies
 pip install -r requirements.txt
 
-# Train ML models & seed database (auto-executes on first startup if missing)
+# Copy env template and set SECRET_KEY (see .env.example)
+# cp ../.env.example .env
+
+# Train leakage-free ML artifacts & run idempotent DB seed/migrations
 python -m app.ml.train_models
 python -m scripts.seed_database
 
-# Start FastAPI backend server
+# Start FastAPI server
 uvicorn app.main:app --reload --port 8000
 ```
-Backend API will be running at `http://localhost:8000`. Interactive docs at `http://localhost:8000/docs`.
+API docs (development mode): `http://localhost:8000/docs`
 
-### 2. Frontend Setup
+### Frontend Setup
 ```bash
-# Navigate to frontend (in a new terminal)
 cd frontend
-
-# Install npm dependencies
-npm install
-
-# Start Vite development server
-npm run dev
+npm install   # or npm.cmd install on Windows PowerShell
+npm run dev   # or npm.cmd run dev
 ```
-Frontend web application will be accessible at `http://localhost:5173`.
+Open `http://localhost:5173`. Vite proxies `/api` requests to `http://localhost:8000`.
+
+### Seeded Local Demo Accounts
+| Role | Email | Password |
+|---|---|---|
+| Standard User | `user@upishield.demo` | `User@123` |
+| Administrator | `admin@upishield.demo` | `Admin@123` |
 
 ---
 
-## 8. Running Automated Tests
+## 7. Environment Variables
 
-Run the full backend test suite verifying authentication, multilingual NLP, URL heuristics, UPI VPA checks, transaction anomaly models, and fraud report generation:
+See [.env.example](file:///d:/My%20projects/upi-shield/.env.example). Never commit `.env` files or secrets.
+
+| Variable | Description | Default |
+|---|---|---|
+| `APP_ENV` | `development` or `production` | `development` |
+| `SECRET_KEY` | JWT signing key (min 32 chars; mandatory in production) | Ephemeral dev key |
+| `DATABASE_URL` | SQLAlchemy DB URI (`sqlite:///...` or `postgresql://...`) | `sqlite:///./upi_shield.db` |
+| `CORS_ORIGINS` | Comma-separated allowed origins (no `*`) | `localhost:5173,3000` |
+| `COOKIE_SECURE` | Set `true` behind HTTPS in production | `false` |
+| `EXPOSE_DEV_RESET_TOKEN` | Returns one-time reset token only in dev (forced `false` in prod) | `true` (dev) |
+| `RATE_LIMIT_ENABLED` | Enable per-IP sliding-window rate limiter | `true` |
+| `GEMINI_API_KEY` / `OPENAI_API_KEY` | Optional backend-only LLM keys for AI Assistant | Unset (KB fallback) |
+| `MONGODB_ENABLED` / `MONGODB_URL` | Optional MongoDB mirror | `false` |
+| `VITE_API_URL` | Frontend API base URL (set on Vercel for deployed backend) | `/api` |
+
+---
+
+## 8. Machine Learning Evaluation (Synthetic Data)
+
+Models are evaluated strictly without template leakage using **`GroupShuffleSplit`** + **5-fold `StratifiedGroupKFold`** on `template_id` (see `backend/app/ml/train_models.py`):
+
+| Model | Version | Accuracy | Precision | Recall | F1 | ROC-AUC |
+|---|---|---|---|---|---|---|
+| Multilingual NLP Classifier | `nlp-v2.0` | `88.9%` | `72.9%` | `100.0%` | `84.3%` | `0.992` |
+| Transaction Anomaly Detector (IF) | `iso-v2.0` | `95.9%` | `80.3%` | `78.4%` | `79.4%` | `0.987` |
+
+*5-fold StratifiedGroupKFold F1 for `nlp-v2.0`: `0.838 ± 0.053`.*  
+**Disclaimer:** Metrics reflect **synthetic datasets generated inside this repository** and do not represent production fraud-detection accuracy.
+
+---
+
+## 9. Testing
 
 ```bash
 cd backend
-python -m pytest tests/test_api.py -v
+python -m pytest -v
 ```
-*(All 10 tests pass in ~3-4 seconds)*.
-
----
-
-## 9. Docker Deployment
-
-To launch the full-stack containerized platform (FastAPI + Nginx frontend SPA):
 
 ```bash
-# From project root
-docker-compose up --build
+cd frontend
+npm run build   # runs tsc type-check + Vite production bundle
 ```
-- Web Application: `http://localhost`
-- Backend API Docs: `http://localhost:8000/docs`
+
+Full results are documented in [TESTING_REPORT.md](file:///d:/My%20projects/upi-shield/TESTING_REPORT.md).
 
 ---
 
-## 10. Compliance & Safety Notice
+## 10. Documentation Index
 
-> **Important**:
-> - All transactions, accounts, phone numbers, and fraud relationships are **synthetic demo data**.
-> - UPI SHIELD does NOT connect to real bank accounts and does NOT execute real UPI transactions.
-> - Clearly labeled simulated transactions as `DEMO / SIMULATED`.
-> - Risk scores are AI-assisted indicators, not legal determinations.
-> - For real-world financial fraud, contact your bank immediately and dial the National Cyber Crime Helpline at **1930** or file at **cybercrime.gov.in**.
+- [CODEBASE_AUDIT.md](file:///d:/My%20projects/upi-shield/CODEBASE_AUDIT.md) — Pre-upgrade audit & security findings
+- [SYSTEM_ARCHITECTURE.md](file:///d:/My%20projects/upi-shield/SYSTEM_ARCHITECTURE.md) — Component & data flow architecture
+- [API_DOCUMENTATION.md](file:///d:/My%20projects/upi-shield/API_DOCUMENTATION.md) — REST endpoints & auth rules
+- [DATABASE_SCHEMA.md](file:///d:/My%20projects/upi-shield/DATABASE_SCHEMA.md) — Relational schema, indexes & migrations
+- [SECURITY.md](file:///d:/My%20projects/upi-shield/SECURITY.md) — Threat model, controls & vulnerability fixes
+- [TESTING_REPORT.md](file:///d:/My%20projects/upi-shield/TESTING_REPORT.md) — Automated tests & build verification
+- [DEPLOYMENT_GUIDE.md](file:///d:/My%20projects/upi-shield/DEPLOYMENT_GUIDE.md) — Vercel + FastAPI backend deployment
+
+---
+
+## 11. Known Limitations & Future Improvements
+
+- **Synthetic Training Data:** Real-world deployment requires labeled, privacy-scrubbed financial fraud datasets, ongoing drift monitoring, and threshold re-calibration.
+- **In-Memory Rate Limiter:** For multi-worker horizontal scaling, migrate `SlidingWindowRateLimiter` to Redis.
+- **No Live SMTP Provider:** Password reset returns a one-time token only in `development` mode; production requires SMTP/SendGrid/SES integration.
+- **No Live Bank/NPCI Connection:** All UPI checks and SafePay simulations operate on local data only.
+- **Optional External Threat Intel:** URL reputation currently relies on static lexical/lookalike rules plus local DB watchlist unless `GOOGLE_SAFE_BROWSING_API_KEY` integration calls are enabled.
+- **Future Work:** Redis-backed rate limiting & token blocklist, PostgreSQL + Alembic migrations, live Safe Browsing API lookup, Playwright E2E tests, and per-user behavioral baseline learning.

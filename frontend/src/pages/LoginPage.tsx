@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Shield, Lock, Mail, ArrowRight, UserCheck, AlertCircle } from 'lucide-react';
+import { AlertCircle, Lock, Mail, Shield } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { getApiErrorMessage } from '../services/api';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
-  const { login, loginAsDemoAdmin, loginAsDemoUser } = useAuth();
+  const { login } = useAuth();
+  const { showToast } = useToast();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -16,130 +19,100 @@ export const LoginPage: React.FC = () => {
     setError('');
     setLoading(true);
     try {
-      await login(email, password);
-      navigate('/dashboard');
-    } catch (err: any) {
-      setError(err?.response?.data?.detail || 'Invalid email or password');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDemoAdmin = async () => {
-    setLoading(true);
-    try {
-      await loginAsDemoAdmin();
-      navigate('/admin');
-    } catch (e) {
-      setError('Unable to login as demo admin');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDemoUser = async () => {
-    setLoading(true);
-    try {
-      await loginAsDemoUser();
-      navigate('/dashboard');
-    } catch (e) {
-      setError('Unable to login as demo user');
+      const user = await login(email, password);
+      showToast(`Welcome back, ${user.full_name || user.email}`, 'success');
+      navigate(user.role === 'admin' ? '/admin' : '/overview');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Invalid email or password.'));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-[75vh] flex items-center justify-center px-4 py-12">
+    <div className="min-h-screen bg-[#050B18] flex items-center justify-center px-4 py-12">
       <div className="cyber-card-glow max-w-md w-full p-8 space-y-6">
-        {/* Header */}
         <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-cyan-500 to-blue-600 mx-auto flex items-center justify-center shadow-lg shadow-cyan-500/25">
-            <Shield className="w-7 h-7 text-white" />
-          </div>
-          <h2 className="text-2xl font-extrabold text-white tracking-tight">
-            Sign In to UPI SHIELD
-          </h2>
+          <Link to="/" className="inline-flex w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 to-sky-400 items-center justify-center shadow-lg shadow-blue-600/30 mx-auto">
+            <Shield className="w-6 h-6 text-white" />
+          </Link>
+          <h1 className="text-2xl font-extrabold text-white tracking-tight">Sign In to UPI SHIELD</h1>
           <p className="text-xs text-slate-400">
-            Access real-time cyber defense operations & transaction analytics
+            Access your saved scan history, reports, notifications, and analytics.
           </p>
         </div>
 
-        {/* Demo Fast Login Buttons */}
-        <div className="space-y-2 p-3.5 rounded-xl bg-slate-900 border border-slate-800 text-xs">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block text-center mb-1">
-            HACKATHON 1-CLICK DEMO ACCESS
-          </span>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              onClick={handleDemoAdmin}
-              disabled={loading}
-              className="p-2 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 font-bold transition-all text-center"
-            >
-              Demo Admin (SOC)
-            </button>
-            <button
-              onClick={handleDemoUser}
-              disabled={loading}
-              className="p-2 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-bold transition-all text-center"
-            >
-              Demo User (User)
-            </button>
-          </div>
-        </div>
-
         {error && (
-          <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
+          <div className="p-3 rounded-xl bg-red-950/35 border border-red-500/35 text-red-200 text-xs flex items-start gap-2" role="alert">
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="text-slate-300 font-medium mb-1 block">Email Address</label>
+            <label htmlFor="login-email" className="fintech-label">Email Address</label>
             <div className="relative">
-              <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+              <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
               <input
+                id="login-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
                 required
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                autoComplete="email"
+                className="fintech-input pl-10"
               />
             </div>
           </div>
 
           <div>
-            <label className="text-slate-300 font-medium mb-1 block">Password</label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label htmlFor="login-password" className="text-xs font-medium text-slate-300">Password</label>
+              <Link to="/forgot-password" className="text-[11px] text-sky-400 hover:underline">
+                Forgot password?
+              </Link>
+            </div>
             <div className="relative">
-              <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+              <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
               <input
+                id="login-password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
+                placeholder="Enter your password"
                 required
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                autoComplete="current-password"
+                className="fintech-input pl-10"
               />
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full cyber-button-primary py-3 text-xs font-bold"
-          >
-            {loading ? 'Authenticating...' : 'SIGN IN'}
+          <button type="submit" disabled={loading} className="w-full cyber-button-primary py-3">
+            {loading ? 'Authenticating...' : 'Sign In'}
           </button>
         </form>
 
-        <div className="text-center text-xs text-slate-400">
-          <span>Don't have an account? </span>
-          <Link to="/register" className="text-cyan-400 hover:underline font-semibold">
-            Register Demo User
-          </Link>
+        <div className="p-3.5 rounded-xl bg-[#091326] border border-[#1B3158] text-[11px] text-slate-400 space-y-1">
+          <p className="font-semibold text-sky-300">Local Portfolio Accounts (Seeded DB)</p>
+          <p className="font-mono">User: user@upishield.demo</p>
+          <p className="font-mono">Admin: admin@upishield.demo</p>
+          <p className="text-slate-500">Credentials are documented in README.md and verified securely by bcrypt on the server.</p>
+        </div>
+
+        <div className="text-center text-xs text-slate-400 space-y-2">
+          <p>
+            New to UPI SHIELD?{' '}
+            <Link to="/register" className="text-sky-400 hover:underline font-semibold">
+              Create an account
+            </Link>
+          </p>
+          <p>
+            <Link to="/overview" className="text-slate-500 hover:text-slate-300">
+              Continue browsing public scanners →
+            </Link>
+          </p>
         </div>
       </div>
     </div>

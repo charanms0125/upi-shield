@@ -4,63 +4,82 @@
 
 @layer base {
   body {
-    @apply bg-[#0B0F19] text-slate-100 antialiased;
+    @apply bg-[#050B18] text-slate-100 antialiased;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -15%, rgba(37, 99, 235, 0.14), transparent 70%),
+      radial-gradient(ellipse 50% 40% at 100% 0%, rgba(14, 165, 233, 0.08), transparent 60%);
+    background-attachment: fixed;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    @apply outline-none ring-2 ring-sky-400/60 ring-offset-2 ring-offset-[#050B18];
   }
 }
 
-/* Custom cyber scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: #0B0F19;
+  background: #050B18;
 }
 ::-webkit-scrollbar-thumb {
-  background: #1F2937;
-  border-radius: 4px;
+  background: #1B3158;
+  border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #374151;
+  background: #274375;
 }
 
-/* Glassmorphic Cyber Panels */
-.cyber-card {
-  background: rgba(17, 24, 39, 0.7);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 1rem;
+@layer components {
+  .cyber-card {
+    @apply bg-[#0D1B34]/85 backdrop-blur-md border border-[#1B3158]/80 rounded-2xl shadow-lg shadow-black/20;
+  }
+
+  .cyber-card-glow {
+    @apply bg-gradient-to-br from-[#0F203E]/95 to-[#091326]/95 backdrop-blur-md border border-sky-500/25 rounded-2xl shadow-xl shadow-blue-950/40;
+  }
+
+  .cyber-card-danger {
+    @apply bg-[#1B1220]/90 backdrop-blur-md border border-red-500/30 rounded-2xl shadow-xl shadow-red-950/30;
+  }
+
+  .fintech-input {
+    @apply w-full bg-[#060E1E] border border-[#1B3158] rounded-xl px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 transition-colors focus:border-sky-400 focus:outline-none;
+  }
+
+  .fintech-label {
+    @apply block text-xs font-medium text-slate-300 mb-1.5;
+  }
+
+  .cyber-button {
+    @apply px-4 py-2.5 rounded-xl font-semibold text-xs sm:text-sm transition-all duration-150 inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .cyber-button-primary {
+    @apply cyber-button bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white shadow-lg shadow-blue-600/25 active:scale-[0.98];
+  }
+
+  .cyber-button-danger {
+    @apply cyber-button bg-red-600 hover:bg-red-500 text-white shadow-lg shadow-red-600/25 active:scale-[0.98];
+  }
+
+  .cyber-button-secondary {
+    @apply cyber-button bg-[#112344] hover:bg-[#1B3158] text-slate-100 border border-[#274375] active:scale-[0.98];
+  }
 }
 
-.cyber-card-glow {
-  background: rgba(17, 24, 39, 0.85);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(14, 165, 233, 0.25);
-  box-shadow: 0 0 25px -5px rgba(14, 165, 233, 0.15);
-  border-radius: 1rem;
-}
-
-.cyber-card-danger {
-  background: rgba(30, 15, 20, 0.85);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(239, 68, 68, 0.3);
-  box-shadow: 0 0 25px -5px rgba(239, 68, 68, 0.15);
-  border-radius: 1rem;
-}
-
-.cyber-button {
-  @apply px-4 py-2.5 rounded-lg font-medium text-sm transition-all duration-200 flex items-center justify-center gap-2;
-}
-
-.cyber-button-primary {
-  @apply cyber-button bg-cyan-600 hover:bg-cyan-500 text-white shadow-lg shadow-cyan-600/25 active:scale-95;
-}
-
-.cyber-button-danger {
-  @apply cyber-button bg-red-600 hover:bg-red-500 text-white shadow-lg shadow-red-600/25 active:scale-95;
-}
-
-.cyber-button-secondary {
-  @apply cyber-button bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95;
+@media print {
+  aside, header, footer, .no-print {
+    display: none !important;
+  }
+  body {
+    background: white !important;
+    color: black !important;
+  }
 }
